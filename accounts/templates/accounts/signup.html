@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Create an Account{% endblock %}
+
+{% block content %}
+<h1>Create an Account</h1>
+<p class="lead">An account is optional. It's only needed to save things for you in the future.</p>
+
+<form method="post" class="card auth-card">
+  {% csrf_token %}
+  {% for field in form %}
+    <div class="field">
+      {{ field.label_tag }}
+      {{ field }}
+      {% if field.help_text %}<div class="help">{{ field.help_text|safe }}</div>{% endif %}
+      {{ field.errors }}
+    </div>
+  {% endfor %}
+  <button type="submit" class="btn">Create account</button>
+</form>
+<p>Already have an account? <a href="{% url 'accounts:login' %}">Log in</a></p>
+{% endblock %}

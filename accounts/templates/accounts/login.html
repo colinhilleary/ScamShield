@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Log In{% endblock %}
+
+{% block content %}
+<h1>Log In</h1>
+<p class="lead">You don't need an account to use the chat, message checker, or quiz. Log in only if you already have an account.</p>
+
+<form method="post" class="card auth-card">
+  {% csrf_token %}
+  {% if form.non_field_errors %}
+    <div class="feedback feedback-wrong">{{ form.non_field_errors }}</div>
+  {% endif %}
+  {% for field in form %}
+    <div class="field">
+      {{ field.label_tag }}
+      {{ field }}
+      {{ field.errors }}
+    </div>
+  {% endfor %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <button type="submit" class="btn">Log in</button>
+</form>
+<p>New here? <a href="{% url 'accounts:signup' %}">Create an account</a></p>
+{% endblock %}

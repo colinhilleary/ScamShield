@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard{% endblock %}
+
+{% block content %}
+<h1>Admin Dashboard</h1>
+<p class="lead">For administrators monitoring and maintaining the chatbot.</p>
+
+<div class="card">
+  <h2>Planned features</h2>
+  <ul>
+    {% for story in stories %}
+      <li>Story {{ story.number }}: {{ story.title }}{% if story.url %} (<a href="{{ story.url }}">open</a>){% else %} <em>(not built yet)</em>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}

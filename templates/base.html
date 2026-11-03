@@ -1,0 +1,93 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ScamShield{% endblock %} · ScamShield</title>
+  <script>
+    // Apply the saved (or system) theme before first paint to avoid a light flash.
+    (function () {
+      var theme = null;
+      try { theme = localStorage.getItem('theme'); } catch (e) {}
+      if (theme !== 'light' && theme !== 'dark') {
+        theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <link rel="stylesheet" href="{% static 'css/site.css' %}">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="{% url 'chat:index' %}">🛡️ ScamShield</a>
+      <div class="header-right">
+      <nav aria-label="Main navigation">
+        <ul class="nav-list">
+          <li><a href="{% url 'chat:index' %}" {% if request.resolver_match.namespace == 'chat' %}class="active" aria-current="page"{% endif %}>Ask a Question</a></li>
+          <li><a href="{% url 'scanner:index' %}" {% if request.resolver_match.namespace == 'scanner' %}class="active" aria-current="page"{% endif %}>Check a Message</a></li>
+          <li><a href="{% url 'quiz:index' %}" {% if request.resolver_match.namespace == 'quiz' %}class="active" aria-current="page"{% endif %}>Scam Quiz</a></li>
+          {% if user.is_developer %}
+          <li><a href="{% url 'devtools:index' %}" {% if request.resolver_match.namespace == 'devtools' %}class="active" aria-current="page"{% endif %}>Developer Tools</a></li>
+          {% endif %}
+          {% if user.is_administrator %}
+          <li><a href="{% url 'dashboard:index' %}" {% if request.resolver_match.namespace == 'dashboard' %}class="active" aria-current="page"{% endif %}>Dashboard</a></li>
+          {% endif %}
+        </ul>
+      </nav>
+      <button type="button" id="theme-toggle" class="theme-toggle" aria-pressed="false">🌙 Dark mode</button>
+      </div>
+    </div>
+    <div class="user-bar">
+      <div class="container user-bar-inner">
+        {% if user.is_authenticated %}
+          <span>Signed in as <strong>{{ user.username }}</strong> <span class="role-badge">{{ user.get_role_display }}</span></span>
+          <form method="post" action="{% url 'accounts:logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="linklike">Log out</button>
+          </form>
+        {% else %}
+          <a href="{% url 'accounts:login' %}">Log in</a>
+          <a href="{% url 'accounts:signup' %}">Sign up</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>If you think you've been scammed, contact your bank right away and report it at
+        <strong>reportfraud.ftc.gov</strong>.</p>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var btn = document.getElementById('theme-toggle');
+
+      function render() {
+        var dark = root.getAttribute('data-theme') === 'dark';
+        btn.textContent = dark ? '☀️ Light mode' : '🌙 Dark mode';
+        btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+      }
+
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('theme', next); } catch (e) {}
+        render();
+      });
+      render();
+    })();
+  </script>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Check a Message{% endblock %}
+
+{% block content %}
+<h1>Check a Message</h1>
+<p class="lead">Got a suspicious email, text, or letter? Copy it, paste it below, and we'll point out any warning signs.</p>
+
+<div class="notice">Demo mode: results come from a simple placeholder check, not the full scam detector.</div>
+
+<form method="post" class="card">
+  {% csrf_token %}
+  <label for="{{ form.text.id_for_label }}" class="field-label">{{ form.text.label }}</label>
+  {{ form.text }}
+  {% for error in form.text.errors %}<p class="feedback feedback-wrong">{{ error }}</p>{% endfor %}
+  <p style="margin-bottom:0">
+    <button type="submit" class="btn">Check this message</button>
+  </p>
+</form>
+
+{% if result %}
+  <section class="result result-{{ result.level }}" aria-live="polite">
+    <h2>{{ result.label }}</h2>
+    {% if result.reasons %}
+      <p>Warning signs we found:</p>
+      <ul>
+        {% for reason in result.reasons %}<li>{{ reason }}</li>{% endfor %}
+      </ul>
+    {% else %}
+      <p>That doesn't mean it's safe. If you're unsure, don't click links or reply. Contact the company using a phone number you already trust.</p>
+    {% endif %}
+  </section>
+{% endif %}
+{% endblock %}
