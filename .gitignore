@@ -1,7 +1,14 @@
+node_modules/
+client/dist/
+server/data/
+.env
+*.log
+.idea/
+.vscode/
+
+# Leftovers from the earlier Django version
 __pycache__/
 *.pyc
 db.sqlite3
-.env
 .venv/
 venv/
-.idea/
