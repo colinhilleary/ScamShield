@@ -1,8 +1,0 @@
-{% extends "base.html" %}
-{% block title %}Not Allowed{% endblock %}
-
-{% block content %}
-<h1>You don't have access to this page</h1>
-<p class="lead">This page is for a different type of account.</p>
-<p><a class="btn" href="{% url 'chat:index' %}">Back to the chat</a></p>
-{% endblock %}
