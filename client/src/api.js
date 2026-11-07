@@ -1,10 +1,11 @@
 // Small fetch wrapper for the Express API. Errors carry the server's message and any field errors.
 async function request(method, url, body) {
+  const fileUpload = body instanceof Blob;
   const res = await fetch(url, {
     method,
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+    headers: { 'Content-Type': fileUpload ? 'application/pdf' : 'application/json' },
+    body: method === 'GET' ? undefined : fileUpload ? body : JSON.stringify(body ?? {}),
   });
 
   let data = null;
@@ -26,6 +27,7 @@ async function request(method, url, body) {
 export const api = {
   get: (url) => request('GET', url),
   post: (url, body) => request('POST', url, body),
+  patch: (url, body) => request('PATCH', url, body),
 };
 
 /** A friendly message for network failures as well as API errors. */
