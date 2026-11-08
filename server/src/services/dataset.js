@@ -1,136 +1,134 @@
-import { MAX_DOCUMENT_CHARACTERS } from '../../../shared/datasetLimits.js';
-const DOCUMENT_FIELDS = ['title', 'source_url', 'content', 'category', 'enabled'];
-const STOP_WORDS = new Set(`a an and are as at be been but by can could did do does for from
-  had has have how i if in into is it its me my of on or our should that the their them
-  there these they this to us was we were what when where which who why will with would
-  you your please tell about`.split(/\s+/));
+import { createHash, randomUUID } from 'node:crypto';
 
-export class DatasetError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
+import { DatasetError } from '../errors.js';
+import { createSupabaseClient } from './supabase.js';
+import { MAX_DOCUMENT_NOTES, MAX_PDF_UPLOAD_BYTES } from '../../../shared/datasetLimits.js';
+
+export const DATASET_BUCKET = 'scamshield-dataset-pdfs';
+const FIELDS = ['title', 'source_url', 'category', 'description', 'enabled'];
+
+function validate(body, current = {}) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new DatasetError(400, 'Provide document metadata.');
+  if (Object.keys(body).some((key) => ![...FIELDS, 'revision'].includes(key))) {
+    throw new DatasetError(400, 'Only title, source URL, category, notes and dataset inclusion can be edited here.');
   }
-}
-
-function serialize(row) {
-  return row ? { ...row, enabled: Boolean(row.enabled) } : null;
-}
-
-export function listDocuments(db) {
-  return db.prepare(`SELECT id, title, source_url, category, enabled, revision,
-    created_at, updated_at, length(content) AS content_length,
-    (SELECT count(*) FROM knowledge_chunks c WHERE c.document_id = d.id) AS chunk_count
-    FROM knowledge_documents d ORDER BY updated_at DESC, id DESC`).all().map(serialize);
-}
-
-export function getDocument(db, id) {
-  const document = serialize(db.prepare('SELECT * FROM knowledge_documents WHERE id = ?').get(id));
-  if (!document) throw new DatasetError(404, 'Document not found.');
-  return document;
-}
-
-function validate(document) {
+  const metadata = { title: '', source_url: '', category: '', description: '', enabled: true, ...current, ...body };
   const result = {};
-  for (const [field, max, required] of [
-    ['title', 200, true], ['content', MAX_DOCUMENT_CHARACTERS, true],
-    ['source_url', 2000, false], ['category', 80, false],
-  ]) {
-    if (typeof document[field] !== 'string') throw new DatasetError(400, `${field} must be text.`);
-    result[field] = document[field].trim();
-    if (required && !result[field]) throw new DatasetError(400, `${field} is required.`);
-    if (result[field].length > max) throw new DatasetError(400, `${field} must be ${max} characters or fewer.`);
+  for (const [field, limit] of [['title', 200], ['source_url', 2000], ['category', 80], ['description', MAX_DOCUMENT_NOTES]]) {
+    if (typeof metadata[field] !== 'string') throw new DatasetError(400, `${field} must be text.`);
+    result[field] = metadata[field].trim();
+    if (result[field].length > limit) throw new DatasetError(400, `${field} must contain at most ${limit} characters.`);
   }
+  if (!result.title) throw new DatasetError(400, 'A document title is required.');
   if (result.source_url) {
     let url;
-    try { url = new URL(result.source_url); } catch { /* Invalid URL below. */ }
+    try { url = new URL(result.source_url); } catch { /* Invalid below. */ }
     if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
-      throw new DatasetError(400, 'Source URL must be an http or https URL without credentials.');
+      throw new DatasetError(400, 'Use an http or https source URL without credentials.');
     }
   }
-  if (typeof document.enabled !== 'boolean') throw new DatasetError(400, 'enabled must be true or false.');
-  result.enabled = document.enabled;
+  if (typeof metadata.enabled !== 'boolean') throw new DatasetError(400, 'Dataset inclusion must be true or false.');
+  result.enabled = metadata.enabled;
   return result;
 }
 
-function validateBody(body) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    throw new DatasetError(400, 'Provide a document object.');
-  }
+function checkRevision(revision, current) {
+  if (!Number.isSafeInteger(revision) || revision < 1) throw new DatasetError(400, 'Include the document revision.');
+  if (revision !== current.revision) throw new DatasetError(409, 'This document changed. Reload it before saving again.');
 }
 
-// Save document and search passages together: readers never see a half-indexed update.
-function transaction(db, action) {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const result = action();
-    db.exec('COMMIT');
-    return result;
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
+/** Manage source metadata and original PDF files only. Processing is a separate integration. */
+export function createDatasetService({ url, key, fetchImpl } = {}) {
+  if (!url || !key) {
+    const unavailable = async () => { throw new DatasetError(503, 'Set SUPABASE_URL and SUPABASE_SECRET_KEY on the server to manage the dataset.'); };
+    return { backend: 'unconfigured', list: unavailable, get: unavailable, create: unavailable,
+      update: unavailable, uploadPdf: unavailable, downloadPdf: unavailable, ensureBucket: unavailable };
   }
-}
+  const request = createSupabaseClient({ url, key, fetchImpl });
+  const rest = (name) => `rest/v1/${name}`;
+  const storagePath = (value) => value.split('/').map(encodeURIComponent).join('/');
 
-function replaceChunks(db, document) {
-  db.prepare('DELETE FROM knowledge_chunks WHERE document_id = ?').run(document.id);
-  if (!document.enabled) return;
-  const words = document.content.split(/\s+/);
-  const insert = db.prepare(`INSERT INTO knowledge_chunks
-    (document_id, revision, position, title, category, content) VALUES (?, ?, ?, ?, ?, ?)`);
-  // Overlap keeps sentences near a passage boundary searchable together.
-  for (let start = 0, position = 0; start < words.length; start += 180, position++) {
-    insert.run(document.id, document.revision, position, document.title, document.category,
-      words.slice(start, start + 220).join(' '));
-    if (start + 220 >= words.length) break;
+  async function get(id) {
+    const rows = await request(rest(`scamshield_dataset_documents?select=*&id=eq.${id}`));
+    if (!rows.length) throw new DatasetError(404, 'Document not found.');
+    return rows[0];
   }
-}
 
-export function createDocument(db, body) {
-  validateBody(body);
-  const document = validate({ source_url: '', category: '', enabled: true, ...body });
-  return transaction(db, () => {
-    const result = db.prepare(`INSERT INTO knowledge_documents
-      (title, source_url, content, category, enabled) VALUES (?, ?, ?, ?, ?)`)
-      .run(document.title, document.source_url, document.content, document.category, Number(document.enabled));
-    const saved = getDocument(db, Number(result.lastInsertRowid));
-    replaceChunks(db, saved);
-    return saved;
-  });
-}
-
-export function updateDocument(db, id, body) {
-  validateBody(body);
-  if (!Number.isSafeInteger(body.revision) || body.revision < 1) {
-    throw new DatasetError(400, 'Include the revision of the document you edited.');
-  }
-  if (!DOCUMENT_FIELDS.some((field) => Object.hasOwn(body, field))) {
-    throw new DatasetError(400, 'Provide at least one document field to update.');
-  }
-  return transaction(db, () => {
-    const current = getDocument(db, id);
-    if (body.revision !== current.revision) {
-      throw new DatasetError(409, 'This document changed since you opened it. Reload it before saving again.');
+  async function ensureBucket() {
+    let bucket = await request(`storage/v1/bucket/${DATASET_BUCKET}`, { allowMissing: true });
+    if (!bucket) {
+      try {
+        await request('storage/v1/bucket', { method: 'POST', body: {
+          id: DATASET_BUCKET, name: DATASET_BUCKET, public: false,
+          file_size_limit: MAX_PDF_UPLOAD_BYTES, allowed_mime_types: ['application/pdf'],
+        } });
+      } catch (error) {
+        // Another upload may have created the bucket concurrently.
+        bucket = await request(`storage/v1/bucket/${DATASET_BUCKET}`, { allowMissing: true });
+        if (!bucket) throw error;
+      }
+      bucket = await request(`storage/v1/bucket/${DATASET_BUCKET}`);
     }
-    const document = validate({ ...current, ...body });
-    db.prepare(`UPDATE knowledge_documents SET title = ?, source_url = ?, content = ?,
-      category = ?, enabled = ?, revision = revision + 1,
-      updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`)
-      .run(document.title, document.source_url, document.content, document.category, Number(document.enabled), id);
-    const saved = getDocument(db, id);
-    replaceChunks(db, saved);
-    return saved;
-  });
-}
+    if (bucket.public !== false) throw new DatasetError(503, 'The dataset PDF bucket must be private before files can be uploaded.');
+  }
 
-export function retrievePassages(db, question) {
-  // Quoted tokens keep user input out of FTS query syntax. OR permits natural-language queries.
-  const words = [...new Set(question.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])]
-    .filter((word) => word.length > 1 && word.length < 64 && !STOP_WORDS.has(word)).slice(0, 30);
-  if (!words.length) return [];
-  const query = words.map((word) => `"${word}"`).join(' OR ');
-  return db.prepare(`SELECT c.rowid AS chunk_id, d.id AS document_id, d.title, d.source_url,
-      d.revision, d.updated_at, c.content
-    FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id
-    WHERE knowledge_chunks MATCH ? AND d.enabled = 1 AND c.revision = d.revision
-    ORDER BY bm25(knowledge_chunks, 0, 0, 0, 3, 2, 1), c.rowid LIMIT 5`).all(query);
+  return {
+    backend: 'supabase', get, ensureBucket,
+    async list() {
+      const documents = [];
+      for (let offset = 0; ; offset += 500) {
+        const page = await request(rest(`scamshield_dataset_documents?select=*&order=updated_at.desc,id.desc&limit=500&offset=${offset}`));
+        documents.push(...page);
+        if (page.length < 500) return documents;
+      }
+    },
+    async create(body) {
+      return request(rest('rpc/scamshield_save_dataset_source'), { method: 'POST', body: {
+        p_id: null, p_expected_revision: null, p_metadata: validate(body),
+      } });
+    },
+    async update(id, body) {
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new DatasetError(400, 'Provide document metadata.');
+      const current = await get(id);
+      checkRevision(body.revision, current);
+      return request(rest('rpc/scamshield_save_dataset_source'), { method: 'POST', body: {
+        p_id: id, p_expected_revision: body.revision, p_metadata: validate(body, current),
+      } });
+    },
+    async uploadPdf(id, { revision, filename, bytes }) {
+      if (!Buffer.isBuffer(bytes) || !bytes.length) throw new DatasetError(400, 'Choose a PDF file.');
+      if (bytes.length > MAX_PDF_UPLOAD_BYTES) throw new DatasetError(413, 'PDF files must be 10 MB or smaller.');
+      if (!bytes.subarray(0, 1024).includes(Buffer.from('%PDF-'))) throw new DatasetError(415, 'This file does not have a PDF header.');
+      // A header check validates the upload type; it does not parse PDF contents.
+      if (typeof filename !== 'string' || !filename.trim() || filename.length > 200 || /[\x00-\x1f\x7f/\\]/.test(filename)) {
+        throw new DatasetError(400, 'Use a PDF filename of at most 200 characters without path separators.');
+      }
+      const current = await get(id);
+      checkRevision(revision, current);
+      await ensureBucket();
+      const objectPath = `${id}/${randomUUID()}.pdf`;
+      await request(`storage/v1/object/${DATASET_BUCKET}/${storagePath(objectPath)}`, { method: 'POST', body: bytes, pdf: true });
+      try {
+        return await request(rest('rpc/scamshield_attach_dataset_pdf'), { method: 'POST', body: {
+          p_id: id, p_expected_revision: revision, p_file: {
+            storage_path: objectPath, original_filename: filename.trim(), file_size: bytes.length,
+            sha256: createHash('sha256').update(bytes).digest('hex'),
+          },
+        } });
+      } catch (error) {
+        // A definite rejected transaction cannot reference this new object. Do
+        // not delete after an ambiguous network failure: the commit may have succeeded.
+        if ([400, 404, 409].includes(error.status)) {
+          await request(`storage/v1/object/${DATASET_BUCKET}`, { method: 'DELETE', body: { prefixes: [objectPath] } }).catch(() => {});
+        }
+        throw error;
+      }
+    },
+    async downloadPdf(id) {
+      const document = await get(id);
+      if (!document.storage_path) throw new DatasetError(404, 'No PDF has been uploaded for this document.');
+      const bytes = await request(`storage/v1/object/authenticated/${DATASET_BUCKET}/${storagePath(document.storage_path)}`, { download: true });
+      return { bytes, filename: document.original_filename };
+    },
+  };
 }

@@ -7,7 +7,7 @@ import { createSessions } from './auth.js';
 import { authRoutes } from './routes/auth.js';
 import { chatRoutes } from './routes/chat.js';
 import { datasetRoutes } from './routes/dataset.js';
-import { createPdfExtractor } from './services/pdf.js';
+import { createDatasetService } from './services/dataset.js';
 import { quizRoutes } from './routes/quiz.js';
 import { scannerRoutes } from './routes/scanner.js';
 import { dashboardRoutes, developerRoutes } from './routes/staff.js';
@@ -22,9 +22,9 @@ import { dashboardRoutes, developerRoutes } from './routes/staff.js';
  * @param {string} [options.clientDir]    built React app to serve (client/dist)
  * @param {{windowMs: number, max: number}} [options.authLimit]  login/signup rate limit
  * @param {function} [options.chatReply]  reply provider override for offline tests
- * @param {function} [options.extractPdf]  PDF extraction override for tests
+ * @param {object} [options.dataset]  Supabase source catalog and file store
  */
-export function createApp({ db, production = false, clientDir, authLimit = { windowMs: 60_000, max: 20 }, chatReply, extractPdf = createPdfExtractor() }) {
+export function createApp({ db, production = false, clientDir, authLimit = { windowMs: 60_000, max: 20 }, chatReply, dataset = createDatasetService() }) {
   const app = express();
   app.disable('x-powered-by');
   if (production) app.set('trust proxy', 1);
@@ -42,7 +42,7 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
   // authenticated PDF endpoint accepts a binary body.
   app.use('/api', (req, res, next) => {
     const safe = ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
-    const pdfUpload = req.method === 'POST' && /^\/dev\/documents\/extract-pdf\/?$/.test(req.path) && req.is('application/pdf');
+    const pdfUpload = req.method === 'POST' && /^\/dev\/documents\/[1-9]\d*\/file\/?$/.test(req.path) && req.is('application/pdf');
     if (!safe && !req.is('application/json') && !pdfUpload) {
       return res.status(415).json({ error: 'Requests must be sent as JSON.' });
     }
@@ -51,11 +51,11 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
   const sessions = createSessions(db, { secure: production });
   app.use(sessions.middleware);
   // Authenticate dataset requests before buffering large document bodies.
-  app.use('/api/dev/documents', datasetRoutes({ db, extractPdf }));
+  app.use('/api/dev/documents', datasetRoutes({ dataset }));
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api/auth', authRoutes({ db, sessions, limit: authLimit }));
-  app.use('/api/chat', chatRoutes({ db, reply: chatReply }));
+  app.use('/api/chat', chatRoutes({ reply: chatReply }));
   app.use('/api/scan', scannerRoutes());
   app.use('/api/quiz', quizRoutes({ db }));
   app.use('/api/dev', developerRoutes());

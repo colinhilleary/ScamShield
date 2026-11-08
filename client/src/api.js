@@ -4,7 +4,8 @@ async function request(method, url, body) {
   const res = await fetch(url, {
     method,
     credentials: 'same-origin',
-    headers: { 'Content-Type': fileUpload ? 'application/pdf' : 'application/json' },
+    headers: { 'Content-Type': fileUpload ? 'application/pdf' : 'application/json',
+      ...(fileUpload && body.name ? { 'X-File-Name': encodeURIComponent(body.name) } : {}) },
     body: method === 'GET' ? undefined : fileUpload ? body : JSON.stringify(body ?? {}),
   });
 
