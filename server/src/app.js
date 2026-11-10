@@ -9,7 +9,10 @@ import { chatRoutes } from './routes/chat.js';
 import { quizRoutes } from './routes/quiz.js';
 import { scannerRoutes } from './routes/scanner.js';
 import { dashboardRoutes, developerRoutes } from './routes/staff.js';
-import ingestRouter from "./routes/ingest.js";
+import { ingestRoutes } from './routes/ingest.js';
+
+/** Sent by the client's api.upload() so multipart uploads pass the JSON-only check. */
+export const UPLOAD_HEADER_VALUE = 'ScamShield';
 
 /**
  * Build the Express app. Everything environment-specific is passed in so tests
@@ -37,9 +40,12 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
 
   // The API only accepts JSON. Browsers can't send cross-site JSON without a CORS
   // preflight, which together with SameSite cookies protects against CSRF.
+  // File uploads are the one exception: multipart is allowed only with the
+  // X-Requested-With header, and a custom header also forces a preflight.
   app.use('/api', (req, res, next) => {
     const safe = ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
-    if (!safe && !req.is('application/json')) {
+    const upload = req.is('multipart/form-data') && req.get('X-Requested-With') === UPLOAD_HEADER_VALUE;
+    if (!safe && !upload && !req.is('application/json')) {
       return res.status(415).json({ error: 'Requests must be sent as JSON.' });
     }
     next();
@@ -55,7 +61,7 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
   app.use('/api/quiz', quizRoutes({ db }));
   app.use('/api/dev', developerRoutes());
   app.use('/api/dashboard', dashboardRoutes());
-  app.use("/api/ingest/", ingestRouter);
+  app.use('/api/ingest', ingestRoutes());
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
   // Serve the built React app, falling back to index.html for client-side routes.

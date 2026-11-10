@@ -1,10 +1,13 @@
 // Small fetch wrapper for the Express API. Errors carry the server's message and any field errors.
 async function request(method, url, body) {
+  // FormData (file uploads) sets its own multipart Content-Type. The server only accepts multipart
+  // with this X-Requested-With header, which cross-site forms can't send (see server/src/app.js).
+  const isForm = body instanceof FormData;
   const res = await fetch(url, {
     method,
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+    headers: isForm ? { 'X-Requested-With': 'ScamShield' } : { 'Content-Type': 'application/json' },
+    body: method === 'GET' ? undefined : isForm ? body : JSON.stringify(body ?? {}),
   });
 
   let data = null;
@@ -26,6 +29,8 @@ async function request(method, url, body) {
 export const api = {
   get: (url) => request('GET', url),
   post: (url, body) => request('POST', url, body),
+  /** POST a FormData (multipart) body, e.g. a file upload. */
+  upload: (url, formData) => request('POST', url, formData),
 };
 
 /** A friendly message for network failures as well as API errors. */

@@ -50,6 +50,25 @@ export class WebPageIngestor extends Ingestor {
     return url.toString();
   }
 
+  // Pages often have several <article>s (related-story teasers, banners) before the real one,
+  // so "the first <article>" can be a 20-character teaser. For each selector, most specific
+  // first, take its longest match and use it if it holds at least half of the page's text.
+  static findContentRoot($) {
+    const textLength = (el) => $(el).text().replace(/\s+/g, " ").trim().length;
+    const pageLength = textLength($("body"));
+
+    for (const selector of CONTENT_ROOTS) {
+      let best = null;
+      let bestLength = 0;
+      $(selector).each((_, el) => {
+        const length = textLength(el);
+        if (length > bestLength) [best, bestLength] = [el, length];
+      });
+      if (best && bestLength >= pageLength / 2) return $(best);
+    }
+    return $("body");
+  }
+
   get sourceKey() {
     return `url:${this.url}`;
   }
@@ -88,7 +107,7 @@ export class WebPageIngestor extends Ingestor {
 
     $(NOISE).remove();
 
-    const root = CONTENT_ROOTS.map((sel) => $(sel).first()).find((el) => el.length) ?? $("body");
+    const root = WebPageIngestor.findContentRoot($);
 
     // Keep only the innermost blocks (an <li> containing a <p> would otherwise be counted twice)
     const paragraphs = root

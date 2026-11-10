@@ -58,12 +58,13 @@ export async function ingest(ingestor) {
     throw new Error("No text could be extracted from this source");
   }
 
+  const ingestedAt = new Date().toISOString();
   const ids = [], texts = [], metadatas = [];
   for (const doc of documents) {
     chunk(clean(doc.text)).forEach((piece, i) => {
       ids.push(makeId(doc, i));
       texts.push(piece);
-      metadatas.push({ ...doc.metadata, source: doc.source, chunk: i });
+      metadatas.push({ ...doc.metadata, source: doc.source, chunk: i, ingestedAt });
     });
   }
 
@@ -83,4 +84,31 @@ export async function ingest(ingestor) {
   }
 
   return { source: documents[0].source, sourceKey: ingestor.sourceKey, chunks: ids.length };
+}
+
+/**
+ * Summarise what is in the knowledge base: one entry per source, newest first.
+ * @returns {Promise<Array<{ sourceKey: string, source: string, sourceType: string,
+ *   url?: string, fileName?: string, chunks: number, ingestedAt?: string }>>}
+ */
+export async function listSources() {
+  const collection = await getCollection();
+  const { metadatas } = await collection.get({ include: ["metadatas"] });
+
+  const sources = new Map();
+  for (const md of metadatas) {
+    if (!md?.sourceKey) continue;
+    const entry = sources.get(md.sourceKey) ?? {
+      sourceKey: md.sourceKey,
+      source: md.source,
+      sourceType: md.sourceType,
+      url: md.url,
+      fileName: md.fileName,
+      ingestedAt: md.ingestedAt ?? md.scrapedAt, // older chunks predate ingestedAt
+      chunks: 0,
+    };
+    entry.chunks++;
+    sources.set(md.sourceKey, entry);
+  }
+  return [...sources.values()].sort((a, b) => (b.ingestedAt ?? "").localeCompare(a.ingestedAt ?? ""));
 }
