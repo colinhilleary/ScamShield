@@ -1,7 +1,7 @@
 // Command-line ingestion, handy for seeding the knowledge base.
-//   node scripts/ingest.js ./docs/money_smart.pdf "Money Smart for Older Adults Resource Guide"
-//   node scripts/ingest.js https://www.ncoa.org/article/understanding-deepfakes-what-older-adults-need-to-know/
-//   node scripts/ingest.js --list sources.txt      (one path or URL per line)
+//   node src/scripts/ingest.js ./docs/money_smart.pdf "Money Smart for Older Adults Resource Guide"
+//   node src/scripts/ingest.js https://www.ncoa.org/article/understanding-deepfakes-what-older-adults-need-to-know/
+//   node src/scripts/ingest.js --list sources.txt      (one path or URL per line)
 import fs from "node:fs/promises";
 
 import { FileIngestor } from "../ingestion/FileIngestor.js";
@@ -28,7 +28,7 @@ async function run(target, title) {
 const [first, second] = process.argv.slice(2);
 
 if (!first) {
-  console.log("Usage: node scripts/ingest.js <file-or-url> [title] | --list <file>");
+  console.log("Usage: node src/scripts/ingest.js <file-or-url> [title] | --list <file>");
 } else if (first === "--list") {
   const lines = (await fs.readFile(second, "utf8")).split("\n").map((l) => l.trim());
   for (const line of lines.filter((l) => l && !l.startsWith("#"))) await run(line);

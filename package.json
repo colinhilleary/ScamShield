@@ -19,5 +19,10 @@
   },
   "devDependencies": {
     "concurrently": "^10.0.6"
+  },
+  "allowScripts": {
+    "onnxruntime-node@1.21.0": true,
+    "sharp@0.34.5": true,
+    "protobufjs@7.6.6": true
   }
 }
