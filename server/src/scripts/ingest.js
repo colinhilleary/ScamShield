@@ -5,20 +5,18 @@
 //   npm run ingest -- --list sources.txt      (one path or URL per line)
 import fs from "node:fs/promises";
 
-import { FileIngestor } from "../ingestion/FileIngestor.js";
-import { WebPageIngestor } from "../ingestion/WebPageIngestor.js";
-import { ingest } from "../ingestion/pipeline.js";
+import { addFile, addWebPage } from "../ingestion/knowledgeBase.js";
 
-// The only place that decides which concrete strategy to use
-async function makeIngestor(target, title) {
-  return /^https?:\/\//i.test(target)
-    ? new WebPageIngestor(target, { title })
-    : FileIngestor.fromPath(target, title);
+// The only place that decides which ingestion method to use. Files go through addFile
+// so their originals are saved and the source can be reloaded from the dashboard.
+async function add(target, title) {
+  if (/^https?:\/\//i.test(target)) return addWebPage(target, { title });
+  return addFile({ buffer: await fs.readFile(target), fileName: target, title });
 }
 
 async function run(target, title) {
   try {
-    const result = await ingest(await makeIngestor(target, title));
+    const result = await add(target, title);
     console.log(`OK    ${result.chunks} chunks  ${result.source}`);
   } catch (err) {
     console.error(`FAIL  ${target}\n      ${err.message}`);

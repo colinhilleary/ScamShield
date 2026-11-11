@@ -77,8 +77,3 @@ export async function ingest(ingestor, { embed = defaultEmbed, store = supabaseS
   await store.replaceSource(ingestor.sourceKey, rows, ingestedAt);
   return { source: documents[0].source, sourceKey: ingestor.sourceKey, chunks: rows.length };
 }
-
-/** What is in the knowledge base, one entry per source, newest first. */
-export function listSources({ store = supabaseStore } = {}) {
-  return store.listSources();
-}

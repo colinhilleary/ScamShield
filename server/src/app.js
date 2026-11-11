@@ -10,6 +10,7 @@ import { quizRoutes } from './routes/quiz.js';
 import { scannerRoutes } from './routes/scanner.js';
 import { dashboardRoutes, developerRoutes } from './routes/staff.js';
 import { ingestRoutes } from './routes/ingest.js';
+import { knowledgeRoutes } from './routes/knowledge.js';
 
 /** Sent by the client's api.upload() so multipart uploads pass the JSON-only check. */
 export const UPLOAD_HEADER_VALUE = 'ScamShield';
@@ -62,6 +63,7 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
   app.use('/api/dev', developerRoutes());
   app.use('/api/dashboard', dashboardRoutes());
   app.use('/api/ingest', ingestRoutes());
+  app.use('/api/knowledge', knowledgeRoutes());
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
   // Serve the built React app, falling back to index.html for client-side routes.
