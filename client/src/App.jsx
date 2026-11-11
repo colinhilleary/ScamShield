@@ -5,6 +5,7 @@ import RoleRoute from './components/RoleRoute.jsx';
 import ChatPage from './pages/ChatPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import DevToolsPage from './pages/DevToolsPage.jsx';
+import IngestPage from './pages/IngestPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
 import QuizPage from './pages/QuizPage.jsx';
@@ -22,6 +23,7 @@ export default function App() {
         <Route path="login" element={<LoginPage />} />
         <Route path="signup" element={<SignupPage />} />
         <Route path="dev" element={<RoleRoute role="developer"><DevToolsPage /></RoleRoute>} />
+        <Route path="dev/ingest" element={<RoleRoute role="developer"><IngestPage /></RoleRoute>} />
         <Route path="dashboard" element={<RoleRoute role="administrator"><DashboardPage /></RoleRoute>} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

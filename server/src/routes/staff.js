@@ -6,7 +6,7 @@ import { ROLES } from '../roles.js';
 // Developer user stories (handout #5-9). Add a `path` once a feature page exists.
 const DEVELOPER_STORIES = [
   { number: 5, title: 'Define and update the dataset used by the RAG system' },
-  { number: 6, title: 'Ingest data using at least two distinct methods' },
+  { number: 6, title: 'Ingest data using at least two distinct methods', path: '/dev/ingest' },
   { number: 7, title: 'Clean and preprocess data before ingestion' },
   { number: 8, title: 'Select or construct prompts dynamically by question type' },
   { number: 9, title: 'Test response accuracy against known questions' },

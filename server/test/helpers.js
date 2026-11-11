@@ -25,10 +25,12 @@ export function makeClient(base) {
   let cookie = '';
 
   async function request(method, path, body, headers = {}) {
+    // FormData sets its own multipart Content-Type (with the boundary), so don't override it.
+    const isForm = body instanceof FormData;
     const res = await fetch(base + path, {
       method,
-      headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), ...headers },
-      body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+      headers: { ...(isForm ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { cookie } : {}), ...headers },
+      body: body === undefined || isForm || typeof body === 'string' ? body : JSON.stringify(body),
     });
     for (const setCookie of res.headers.getSetCookie()) {
       const [pair] = setCookie.split(';');
