@@ -1,0 +1,55 @@
+import { createApp } from '../src/app.js';
+import { openDb } from '../src/db.js';
+import { createUser } from '../src/users.js';
+
+export const PASSWORD = 'pass-12345-x';
+
+/** Start the app on a random port with a fresh in-memory database. */
+export async function startTestServer(options = {}) {
+  const db = openDb(':memory:');
+  // Stub the chat reply so tests never call the real Gemini API.
+  const chatReply = async (message) => `Test reply to: ${message}`;
+  const app = createApp({ db, authLimit: { windowMs: 60_000, max: 1000 }, chatReply, ...options });
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return {
+    db,
+    base,
+    client: () => makeClient(base),
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+/** A fetch wrapper that remembers the session cookie, like a browser tab. */
+export function makeClient(base) {
+  let cookie = '';
+
+  async function request(method, path, body, headers = {}) {
+    // FormData sets its own multipart Content-Type (with the boundary), so don't override it.
+    const isForm = body instanceof FormData;
+    const res = await fetch(base + path, {
+      method,
+      headers: { ...(isForm ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { cookie } : {}), ...headers },
+      body: body === undefined || isForm || typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    for (const setCookie of res.headers.getSetCookie()) {
+      const [pair] = setCookie.split(';');
+      cookie = pair.endsWith('=') ? '' : pair;
+    }
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null };
+  }
+
+  return {
+    get: (path) => request('GET', path),
+    post: (path, body, headers) => request('POST', path, body ?? {}, headers),
+    raw: request,
+    async loginAs(db, role, username = role) {
+      await createUser(db, { username, password: PASSWORD, role });
+      const res = await request('POST', '/api/auth/login', { username, password: PASSWORD });
+      if (res.status !== 200) throw new Error(`login failed: ${res.status}`);
+    },
+  };
+}

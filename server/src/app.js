@@ -11,6 +11,10 @@ import { createDatasetService } from './services/dataset.js';
 import { quizRoutes } from './routes/quiz.js';
 import { scannerRoutes } from './routes/scanner.js';
 import { dashboardRoutes, developerRoutes } from './routes/staff.js';
+import { ingestRoutes } from './routes/ingest.js';
+
+/** Sent by the client's api.upload() so multipart uploads pass the JSON-only check. */
+export const UPLOAD_HEADER_VALUE = 'ScamShield';
 
 /**
  * Build the Express app. Everything environment-specific is passed in so tests
@@ -38,12 +42,16 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
     next();
   });
 
-  // JSON and raw PDF require a CORS preflight across origins. Only the
-  // authenticated PDF endpoint accepts a binary body.
+  // The API only accepts JSON. Browsers can't send cross-site JSON without a CORS
+  // preflight, which together with SameSite cookies protects against CSRF.
+  // File uploads are the exceptions:
+  //  - multipart is allowed only with the X-Requested-With header (a custom header also forces a preflight)
+  //  - a raw PDF body is allowed only on the authenticated document-file endpoint
   app.use('/api', (req, res, next) => {
     const safe = ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    const multipartUpload = req.is('multipart/form-data') && req.get('X-Requested-With') === UPLOAD_HEADER_VALUE;
     const pdfUpload = req.method === 'POST' && /^\/dev\/documents\/[1-9]\d*\/file\/?$/.test(req.path) && req.is('application/pdf');
-    if (!safe && !req.is('application/json') && !pdfUpload) {
+    if (!safe && !multipartUpload && !pdfUpload && !req.is('application/json')) {
       return res.status(415).json({ error: 'Requests must be sent as JSON.' });
     }
     next();
@@ -60,6 +68,7 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
   app.use('/api/quiz', quizRoutes({ db }));
   app.use('/api/dev', developerRoutes());
   app.use('/api/dashboard', dashboardRoutes());
+  app.use('/api/ingest', ingestRoutes());
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
   // Serve the built React app, falling back to index.html for client-side routes.
