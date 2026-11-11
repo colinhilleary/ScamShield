@@ -6,8 +6,8 @@ export class RawDocument {
   /**
    * @param {string} text      the extracted text
    * @param {string} source    human-readable name, shown to users as the citation
-   * @param {object} metadata  where it came from: sourceKey, page, url, etc.
-   *                           Values must be strings, numbers or booleans (a Chroma rule).
+   * @param {object} metadata  where it came from: sourceKey and sourceType (stored as their own
+   *                           columns), plus page, url, etc. (stored in the metadata JSON column).
    */
   constructor(text, source, metadata = {}) {
     this.text = text;

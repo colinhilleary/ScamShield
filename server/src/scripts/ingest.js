@@ -1,7 +1,8 @@
-// Command-line ingestion, handy for seeding the knowledge base.
-//   node src/scripts/ingest.js ./docs/money_smart.pdf "Money Smart for Older Adults Resource Guide"
-//   node src/scripts/ingest.js https://www.ncoa.org/article/understanding-deepfakes-what-older-adults-need-to-know/
-//   node src/scripts/ingest.js --list sources.txt      (one path or URL per line)
+// Command-line ingestion, handy for seeding the knowledge base. Run from the repo root
+// (paths are relative to server/, and Supabase settings are read from server/.env):
+//   npm run ingest -- ./docs/money_smart.pdf "Money Smart for Older Adults Resource Guide"
+//   npm run ingest -- https://www.ncoa.org/article/understanding-deepfakes-what-older-adults-need-to-know/
+//   npm run ingest -- --list sources.txt      (one path or URL per line)
 import fs from "node:fs/promises";
 
 import { FileIngestor } from "../ingestion/FileIngestor.js";
@@ -28,7 +29,7 @@ async function run(target, title) {
 const [first, second] = process.argv.slice(2);
 
 if (!first) {
-  console.log("Usage: node src/scripts/ingest.js <file-or-url> [title] | --list <file>");
+  console.log("Usage: npm run ingest -- <file-or-url> [title] | --list <file>");
 } else if (first === "--list") {
   const lines = (await fs.readFile(second, "utf8")).split("\n").map((l) => l.trim());
   for (const line of lines.filter((l) => l && !l.startsWith("#"))) await run(line);

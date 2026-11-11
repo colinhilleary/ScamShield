@@ -3,7 +3,8 @@
 A RAG chatbot web app that helps older adults spot scams and know what to do if they've been caught by one.
 Built for CS 2340 Project 3 (Fall 2026, Section B).
 
-**Stack:** Node.js + Express (API), SQLite (built-in `node:sqlite`), React + Vite (frontend), all JavaScript.
+**Stack:** Node.js + Express (API), SQLite (built-in `node:sqlite`) for users and sessions, Supabase
+(Postgres + pgvector) for the chatbot's knowledge base, React + Vite (frontend), all JavaScript.
 
 > The original Django version lives on the `main` branch.
 
@@ -30,7 +31,25 @@ Open <http://localhost:5173/>. `npm run dev` starts two servers:
 Demo logins are `demo_enduser`, `demo_developer` and `demo_admin`. The demo password is the default in
 [server/scripts/createDemoUsers.js](server/scripts/createDemoUsers.js) (override with `--password`).
 
-Run the tests with `npm test`.
+Run the tests with `npm test` (they don't need Supabase).
+
+### Knowledge base (Supabase)
+
+Ingested sources are split into chunks, turned into embeddings and stored in Supabase. Everything else in
+the app works without it; only the Add Knowledge page (`/dev/ingest`) and `npm run ingest` need it.
+
+1. Create a project at <https://supabase.com> (the free tier is enough). One project can be shared by the team.
+2. In the dashboard, open **SQL Editor**, paste in
+   [server/supabase/migrations/20261111000000_knowledge_base.sql](server/supabase/migrations/20261111000000_knowledge_base.sql)
+   and click **Run**. This creates the `knowledge_chunks` table, the `knowledge_sources` view and the
+   `match_knowledge_chunks` search function.
+3. Copy `server/.env.example` to `server/.env` and fill in `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (Project
+   Settings > API). The secret key is for the server only; never put it in `client/` code or commit it.
+4. Restart `npm run dev`, log in as a developer and add a source at <http://localhost:5173/dev/ingest>, or
+   from the command line: `npm run ingest -- ./docs/money_smart.pdf "Money Smart for Older Adults Resource Guide"`.
+
+Embeddings are made on the server with the `all-MiniLM-L6-v2` model (384 numbers per chunk; no API key).
+The first ingestion downloads the model (about 90 MB), so it takes longer.
 
 ### Running the production build
 
@@ -40,7 +59,8 @@ npm start         # Express serves the API and the built site on http://localhos
 ```
 
 Set `NODE_ENV=production` when hosting (secure cookies, trusts the host's proxy). `PORT` and `DATABASE_PATH`
-are also read from the environment. The database file defaults to `server/data/scamshield.sqlite` (gitignored).
+are also read from the environment, as are `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (locally from
+`server/.env`). The database file defaults to `server/data/scamshield.sqlite` (gitignored).
 
 ## User roles
 
@@ -72,15 +92,24 @@ server/
     db.js             SQLite schema + quiz seed
     auth.js           Password hashing, sessions, requireRole, rate limit
     users.js          User creation and validation
-    routes/           auth, chat, scanner, quiz, staff (developer + admin stubs)
+    routes/           auth, chat, scanner, quiz, staff (developer + admin stubs), ingest
     services/chat.js     getChatReply()   <- RAG plugs in here
     services/scanner.js  analyzeText()    <- scam detector plugs in here
     seed/quizQuestions.js
+    ingestion/        Knowledge-base ingestion (Developer story 6):
+      Ingestor.js         the interface every ingestion method implements
+      FileIngestor.js     method 1: file upload (.pdf, .txt, .md)
+      WebPageIngestor.js  method 2: web page scraping
+      pipeline.js         clean -> chunk -> embed -> store, for any Ingestor
+      embedder.js         text -> 384-number embeddings (all-MiniLM-L6-v2)
+      knowledgeStore.js   the only code that talks to Supabase (save, list, searchChunks)
+    scripts/ingest.js   npm run ingest
+  supabase/migrations/  SQL for the Supabase knowledge base (run once per project)
   scripts/            user:create and user:demo
   test/               node:test suites (npm test)
 client/
   src/
-    pages/            ChatPage, ScannerPage, QuizPage, LoginPage, SignupPage, DevToolsPage, DashboardPage
+    pages/            ChatPage, ScannerPage, QuizPage, LoginPage, SignupPage, DevToolsPage, IngestPage, DashboardPage
     components/       Layout (nav + user bar), RoleRoute, ThemeToggle, FormField, StoryList
     auth/             AuthContext (current user)
     styles/site.css   Theme variables (light + dark) and shared classes
@@ -92,6 +121,7 @@ client/
 | Check a Message | Paste a message, get a scam-likelihood result (placeholder check) | 13 |
 | Quiz | Scam aptitude quiz. Questions are in `server/src/seed/quizQuestions.js` | 14 |
 | `/dev` | Developer-only page (stub): dataset, ingestion, cleaning, prompts, accuracy tests | 5-9 |
+| `/dev/ingest` | Developer-only: add sources by file upload or web page, see what's in the knowledge base | 6 |
 | `/dashboard` | Administrator-only page (stub): performance, knowledge-base reload, usage logs | 10-12 |
 
 ## API
@@ -108,9 +138,13 @@ All requests and responses are JSON. Errors look like `{ "error": "message" }`; 
 | `GET /api/quiz/questions`, `POST /api/quiz/submit` `{answers}` | anyone | Quiz (answers aren't sent until you submit) |
 | `GET /api/dev` | Developer | Developer stories |
 | `GET /api/dashboard` | Administrator | Admin stories |
+| `GET /api/ingest/sources` | Developer | Sources in the knowledge base |
+| `POST /api/ingest/upload` (multipart: `file`, `title`) | Developer | Add a .pdf, .txt or .md file |
+| `POST /api/ingest/url` `{url, title}` | Developer | Scrape and add a web page |
 
 Sessions use an httpOnly cookie holding a random id, stored in the `sessions` table. State-changing requests
 must be `application/json`, which with `SameSite=Lax` cookies protects against cross-site request forgery.
+The one exception is file upload, which is multipart and must also send `X-Requested-With: ScamShield`.
 
 ## Working together
 
@@ -126,3 +160,4 @@ must be `application/json`, which with `SameSite=Lax` cookies protects against c
 
 A Node backend can't run on PythonAnywhere. Use a Node host (for example Render, Railway or Fly.io): build
 command `npm install && npm run build`, start command `npm start`, and persistent storage for `DATABASE_PATH`.
+Set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in the host's environment variables.

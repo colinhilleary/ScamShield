@@ -4,11 +4,12 @@
 //   POST /api/ingest/url      JSON body { "url": "...", "title": "optional" }
 import express from "express";
 import multer from "multer"; // parses multipart/form-data (file uploads)
-import { ChromaConnectionError } from "chromadb";
 
 import { requireRole } from "../auth.js";
 import { ROLES } from "../roles.js";
+import { EmbeddingError } from "../ingestion/embedder.js";
 import { FileIngestor } from "../ingestion/FileIngestor.js";
+import { KnowledgeStoreError } from "../ingestion/knowledgeStore.js";
 import { WebPageIngestor } from "../ingestion/WebPageIngestor.js";
 import { ingest, listSources } from "../ingestion/pipeline.js";
 
@@ -77,8 +78,10 @@ export function ingestRoutes() {
       const message = err.code === "LIMIT_FILE_SIZE" ? `Files must be ${MAX_FILE_MB} MB or smaller.` : err.message;
       return res.status(400).json({ error: message });
     }
-    if (err instanceof ChromaConnectionError) {
-      return res.status(503).json({ error: "The knowledge base (Chroma) isn't reachable. Is the Chroma server running?" });
+    // Developer-only routes, so the details help: e.g. "not configured" or "run the migration"
+    if (err instanceof KnowledgeStoreError || err instanceof EmbeddingError) {
+      console.error(err);
+      return res.status(503).json({ error: err.message });
     }
     if (err.message === "No text could be extracted from this source") {
       return res.status(422).json({ error: "No text could be found in that source. Scanned (image-only) PDFs aren't supported." });

@@ -3,16 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/index.js",
-    "start": "node src/index.js",
+    "dev": "node --env-file-if-exists=.env --watch src/index.js",
+    "start": "node --env-file-if-exists=.env src/index.js",
     "test": "node --test",
+    "ingest": "node --env-file-if-exists=.env src/scripts/ingest.js",
     "user:create": "node scripts/createUser.js",
     "user:demo": "node scripts/createDemoUsers.js"
   },
   "dependencies": {
-    "@chroma-core/default-embed": "^0.1.9",
+    "@huggingface/transformers": "^3.8.1",
+    "@supabase/supabase-js": "^2.119.0",
     "cheerio": "^1.2.0",
-    "chromadb": "^3.5.0",
     "express": "^5.3.0",
     "multer": "^2.5.0",
     "pdfjs-dist": "^6.5.438"
