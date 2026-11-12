@@ -1,0 +1,81 @@
+// Chat retrieval (End User story 1) with a fake embedder and search, so it runs
+// without Supabase or the embedding model.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { MATCH_COUNT, MIN_SIMILARITY, createRetriever } from '../src/services/ragPipeline.js';
+
+const QUESTION_VECTOR = [0.1, 0.2, 0.3];
+const fakeEmbed = async () => QUESTION_VECTOR;
+
+const row = (overrides) => ({
+  id: 'a1',
+  source: 'Money Smart for Older Adults',
+  source_key: 'file:money_smart.pdf',
+  content: 'Never pay a stranger with gift cards.',
+  metadata: { fileName: 'money_smart.pdf', page: 12, chunk: 0 },
+  similarity: 0.8,
+  ...overrides,
+});
+
+describe('createRetriever', () => {
+  it('reports not_configured, without embedding, when Supabase is not set up', async () => {
+    let embedded = false;
+    const retrieve = createRetriever({
+      isConfigured: () => false,
+      embedQuestion: async () => { embedded = true; return QUESTION_VECTOR; },
+      search: async () => assert.fail('should not search'),
+    });
+    assert.deepEqual(await retrieve('Is this a scam?'), { passages: [], status: 'not_configured' });
+    assert.equal(embedded, false);
+  });
+
+  it('searches with the question embedding and turns rows into passages', async () => {
+    let searchedWith;
+    const retrieve = createRetriever({
+      isConfigured: () => true,
+      embedQuestion: fakeEmbed,
+      search: async (vector, count) => {
+        searchedWith = { vector, count };
+        return [
+          row(),
+          row({ id: 'b1', source: 'Deepfakes guide', source_key: 'url:https://example.org/deepfakes',
+            content: 'Scammers can fake a relative\'s voice.', metadata: { url: 'https://example.org/deepfakes', chunk: 0 },
+            similarity: 0.6 }),
+        ];
+      },
+    });
+
+    const { passages, status } = await retrieve('Can someone fake my grandson\'s voice?');
+    assert.equal(status, 'connected');
+    assert.deepEqual(searchedWith, { vector: QUESTION_VECTOR, count: MATCH_COUNT });
+    assert.deepEqual(passages, [
+      { source_key: 'file:money_smart.pdf', title: 'Money Smart for Older Adults', source_url: '', page: 12,
+        content: 'Never pay a stranger with gift cards.', similarity: 0.8 },
+      { source_key: 'url:https://example.org/deepfakes', title: 'Deepfakes guide', source_url: 'https://example.org/deepfakes',
+        page: undefined, content: 'Scammers can fake a relative\'s voice.', similarity: 0.6 },
+    ]);
+  });
+
+  it('leaves out chunks below the similarity threshold', async () => {
+    const retrieve = createRetriever({
+      isConfigured: () => true,
+      embedQuestion: fakeEmbed,
+      search: async () => [row({ similarity: MIN_SIMILARITY }), row({ id: 'low', similarity: MIN_SIMILARITY - 0.01 })],
+    });
+    const { passages, status } = await retrieve('Hello!');
+    assert.equal(status, 'connected');
+    assert.equal(passages.length, 1);
+  });
+
+  it('reports unavailable instead of throwing when the search fails', async (t) => {
+    t.mock.method(console, 'error', () => {}); // keep the expected log out of the test output
+    for (const failing of [
+      { embedQuestion: async () => { throw new Error('model download failed'); }, search: async () => [] },
+      { embedQuestion: fakeEmbed, search: async () => { throw new Error('Supabase is down'); } },
+    ]) {
+      const retrieve = createRetriever({ isConfigured: () => true, ...failing });
+      assert.deepEqual(await retrieve('Is this a scam?'), { passages: [], status: 'unavailable' });
+    }
+  });
+});
