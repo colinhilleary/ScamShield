@@ -11,6 +11,13 @@ const SUGGESTIONS = [
 
 const GREETING = "Hello! I'm here to help you stay safe from scams. What would you like to know?";
 
+// Why an answer is general guidance, by the server's retrievalStatus (see server/src/services/ragPipeline.js).
+// 'connected' means the search ran but nothing matched well enough.
+const GENERAL_ANSWER_REASONS = {
+  not_configured: 'Dataset retrieval is not connected',
+  unavailable: 'Dataset search is temporarily unavailable',
+};
+
 export default function ChatPage() {
   useTitle('Ask a Question');
   const [messages, setMessages] = useState([{ id: 0, who: 'bot', text: GREETING }]);
@@ -81,7 +88,7 @@ export default function ChatPage() {
       <div ref={windowRef} className="chat-window" role="log" aria-live="polite" aria-label="Conversation">
         {messages.map((m) => (
           <div key={m.id} className={`msg msg-${m.who}`}>
-            {m.answerType === 'general' && <p className="answer-label">General guidance · {m.retrievalStatus === 'not_implemented' ? 'Dataset retrieval is not connected' : 'No matching dataset source'}</p>}
+            {m.answerType === 'general' && <p className="answer-label">General guidance · {GENERAL_ANSWER_REASONS[m.retrievalStatus] ?? 'No matching dataset source'}</p>}
             {m.text}
             {m.sources?.length > 0 && (
               <div className="chat-sources">

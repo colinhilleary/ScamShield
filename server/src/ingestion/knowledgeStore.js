@@ -2,7 +2,7 @@
 // This is the only file that talks to Supabase; the table, view and search function
 // it uses are created by server/supabase/migrations/20261111000000_knowledge_base.sql.
 //
-// Needs two environment variables (put them in server/.env for local development):
+// Needs two environment variables (put them in the repo-root .env for local development):
 //   SUPABASE_URL         https://<project-ref>.supabase.co
 //   SUPABASE_SECRET_KEY  the project's secret key (or legacy service_role key). Server only:
 //                        it bypasses row level security, so never send it to the browser.

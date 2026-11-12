@@ -21,6 +21,53 @@ describe('chat', () => {
     assert.equal((await c.post('/api/chat/send', { message: '   ' })).status, 400);
     assert.equal((await c.post('/api/chat/send', { message: 'x'.repeat(2001) })).status, 400);
   });
+
+  it('answers with general guidance when the knowledge base is not configured', async () => {
+    const res = await t.client().post('/api/chat/send', { message: 'Hello!' });
+    assert.deepEqual(res.body.sources, []);
+    assert.equal(res.body.answerType, 'general');
+    assert.equal(res.body.retrievalStatus, 'not_configured');
+  });
+});
+
+describe('chat with knowledge-base passages', () => {
+  const passage = (source_key, title, content, extra = {}) => ({ source_key, title, source_url: '', content, ...extra });
+  let t;
+  let replyPassages;
+  before(async () => {
+    t = await startTestServer({
+      chatRetrieve: async () => ({
+        status: 'connected',
+        passages: [
+          passage('file:money_smart.pdf', 'Money Smart', 'Never pay with gift cards.', { page: 12 }),
+          passage('url:https://example.org/deepfakes', 'Deepfakes guide', 'Voices can be faked.',
+            { source_url: 'https://example.org/deepfakes' }),
+          passage('file:money_smart.pdf', 'Money Smart', 'Hang up and call back.', { page: 14 }),
+        ],
+      }),
+      chatReply: async (_message, { passages }) => {
+        replyPassages = passages;
+        return 'Answer citing [1] and [2].';
+      },
+    });
+  });
+  after(() => t.close());
+
+  it('numbers one source per knowledge-base source and gives the passages to the reply', async () => {
+    const res = await t.client().post('/api/chat/send', { message: 'Is a gift card payment ever safe?' });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.answerType, 'with_sources');
+    assert.equal(res.body.retrievalStatus, 'connected');
+    assert.deepEqual(res.body.sources, [
+      { id: 'file:money_smart.pdf', number: 1, title: 'Money Smart', source_url: '' },
+      { id: 'url:https://example.org/deepfakes', number: 2, title: 'Deepfakes guide', source_url: 'https://example.org/deepfakes' },
+    ]);
+    assert.deepEqual(replyPassages.map((p) => [p.source_number, p.content]), [
+      [1, 'Never pay with gift cards.'],
+      [2, 'Voices can be faked.'],
+      [1, 'Hang up and call back.'],
+    ]);
+  });
 });
 
 describe('scanner', () => {

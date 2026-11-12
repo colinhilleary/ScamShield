@@ -1,5 +1,5 @@
 // Command-line ingestion, handy for seeding the knowledge base. Run from the repo root
-// (paths are relative to server/, and Supabase settings are read from server/.env):
+// (paths are relative to server/, and Supabase settings are read from the repo-root .env):
 //   npm run ingest -- ./docs/money_smart.pdf "Money Smart for Older Adults Resource Guide"
 //   npm run ingest -- https://www.ncoa.org/article/understanding-deepfakes-what-older-adults-need-to-know/
 //   npm run ingest -- --list sources.txt      (one path or URL per line)

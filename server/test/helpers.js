@@ -9,7 +9,9 @@ export async function startTestServer(options = {}) {
   const db = openDb(':memory:');
   // Stub the chat reply so tests never call the real Gemini API.
   const chatReply = async (message) => `Test reply to: ${message}`;
-  const app = createApp({ db, authLimit: { windowMs: 60_000, max: 1000 }, chatReply, ...options });
+  // ...and never search the real knowledge base, even if SUPABASE_URL is set.
+  const chatRetrieve = async () => ({ passages: [], status: 'not_configured' });
+  const app = createApp({ db, authLimit: { windowMs: 60_000, max: 1000 }, chatReply, chatRetrieve, ...options });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });

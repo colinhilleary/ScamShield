@@ -32,13 +32,14 @@ Open <http://localhost:5173/>. `npm run dev` starts two servers:
 | Express | 3000 | The API, database, and logins. |
 
 The site runs with no keys at all: login, the quiz, the message checker and the developer/admin pages all
-work. Chat needs a Gemini key, and the knowledge base and dataset manager need Supabase. Both are set up in
+work. Chat needs a Gemini key, plus Supabase with ingested sources to answer from the knowledge base; the
+knowledge base and dataset manager need Supabase. All are set up in
 [Configuration](#configuration).
 
 Demo logins are `demo_enduser`, `demo_developer` and `demo_admin`. The demo password is the default in
 [server/scripts/createDemoUsers.js](server/scripts/createDemoUsers.js) (override with `--password`).
 
-Run the tests with `npm test`. They need no keys: they use an in-memory database and a stubbed chat reply, and
+Run the tests with `npm test`. They need no keys: they use an in-memory database, a stubbed chat reply and stubbed retrieval, and
 nothing reaches Supabase.
 
 ### Running the production build
@@ -120,15 +121,35 @@ Storage), **Remove** deletes one source, and **Clear** deletes everything (you m
 before the Storage bucket existed can't be reloaded; upload them again.
 
 Embeddings are made on the server with the `all-MiniLM-L6-v2` model (384 numbers per chunk; no API key). The
-first ingestion downloads the model (about 90 MB), so it takes longer.
+first ingestion downloads the model (about 90 MB), so it takes longer. Chat uses the same model to embed each
+question (see [Chat retrieval](#chat-retrieval)).
+
+### Chat retrieval
+
+When someone asks a question, the server embeds it with the same model used for ingestion, asks the knowledge
+base for the 5 closest chunks (`searchChunks()`), keeps the ones with a similarity of at least
+`MIN_SIMILARITY` (0.3), and gives them to Gemini as numbered sources to cite. The code is in
+`server/src/services/ragPipeline.js`.
+
+The chat response includes `sources`, `answerType` (`with_sources` or `general`) and `retrievalStatus`:
+
+| `retrievalStatus` | Meaning |
+|---|---|
+| `connected` | The search ran. `answerType` is `general` if nothing matched well enough. |
+| `not_configured` | Supabase isn't set up on this server. |
+| `unavailable` | The search failed (Supabase or the embedding model). |
+
+Retrieval never breaks the chat: in the last two cases the user still gets a general answer. The first question
+after the server starts loads the embedding model (downloading it the first time), so that first answer can be
+slow.
 
 ### What is not connected yet
 
 - The dataset manager's catalog (`scamshield_dataset_documents`) and the knowledge base (`knowledge_chunks`) are
   separate. A document added in the dataset manager is not ingested, its "included in dataset" switch does not
   affect search, and a PDF added both ways is stored twice.
-- Chat doesn't search the knowledge base yet. `retrieveDatasetContext()` in `server/src/services/ragPipeline.js`
-  is a placeholder; `searchChunks()` in `server/src/ingestion/knowledgeStore.js` is ready for it to call.
+- The retrieval similarity cutoff (`MIN_SIMILARITY` in `server/src/services/ragPipeline.js`) is an untuned
+  starting value. Check it against real questions once the knowledge base has data.
 
 ## User roles
 
@@ -162,7 +183,7 @@ server/
     users.js          User creation and validation
     routes/           auth, chat, scanner, quiz, staff, dataset, ingest, knowledge
     services/chat.js         getChatReply()  Gemini call
-    services/ragPipeline.js  retrieveDatasetContext()  <- retrieval plugs in here (placeholder)
+    services/ragPipeline.js  retrieveDatasetContext()  embeds the question, searches the knowledge base
     services/dataset.js      Supabase document catalog + PDF storage (dataset manager)
     services/scanner.js      analyzeText()   <- scam detector plugs in here (placeholder)
     seed/quizQuestions.js
@@ -191,7 +212,7 @@ supabase/dataset.sql  One-time SQL for the dataset manager
 
 | Area | Purpose | Handout stories |
 |---|---|---|
-| Chat | Main chatbot page, answers from Gemini | 1-4 |
+| Chat | Main chatbot page: Gemini answers, using knowledge-base passages when it finds good matches | 1-4 |
 | Check a Message | Paste a message, get a scam-likelihood result (placeholder check) | 13 |
 | Quiz | Scam aptitude quiz. Questions are in `server/src/seed/quizQuestions.js` | 14 |
 | `/dev` | Developer-only: story list and dataset manager | 5-9 |
@@ -207,7 +228,7 @@ validation returns `{ "errors": { "field": ["message"] } }`.
 |---|---|---|
 | `GET /api/auth/me` | anyone | Current user or `null` |
 | `POST /api/auth/signup`, `/login`, `/logout` | anyone | Accounts (sign-up always makes an End User) |
-| `POST /api/chat/send` `{message}` | anyone | Chatbot reply, plus `sources` and `answerType` |
+| `POST /api/chat/send` `{message}` | anyone | Chatbot reply, plus `sources`, `answerType` and `retrievalStatus` |
 | `POST /api/scan` `{text}` | anyone | Scam-likelihood result |
 | `GET /api/quiz/questions`, `POST /api/quiz/submit` `{answers}` | anyone | Quiz (answers aren't sent until you submit) |
 | `GET /api/dev` | Developer | Developer stories |
@@ -244,5 +265,5 @@ There are two upload exceptions: multipart uploads must also send `X-Requested-W
 A Node backend can't run on PythonAnywhere. Use a Node host (for example Render, Railway or Fly.io): build
 command `npm install && npm run build`, start command `npm start`, persistent storage for `DATABASE_PATH`, and
 the variables from `.env.example` set in the host's dashboard (not in a `.env` file). The embedding model is
-downloaded on the first ingestion into `node_modules`, so on a host with a temporary disk it is downloaded
-again after each deploy.
+downloaded the first time it is needed (by ingestion or chat) into `node_modules`, so on a host with a temporary disk it is downloaded
+again after each deploy, and the first chat answer after a restart is slow.
