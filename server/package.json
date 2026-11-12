@@ -17,5 +17,8 @@
     "express": "^5.3.0",
     "multer": "^2.5.0",
     "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.4.6"
   }
 }
