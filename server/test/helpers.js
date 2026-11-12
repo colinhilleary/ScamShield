@@ -41,7 +41,9 @@ export function makeClient(base) {
       cookie = pair.endsWith('=') ? '' : pair;
     }
     const text = await res.text();
-    return { status: res.status, body: text ? JSON.parse(text) : null };
+    // Responses are JSON, except file downloads, which come back as plain text here.
+    const isJson = (res.headers.get('content-type') ?? '').includes('json');
+    return { status: res.status, headers: res.headers, body: text ? (isJson ? JSON.parse(text) : text) : null };
   }
 
   return {

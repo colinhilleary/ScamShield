@@ -43,10 +43,16 @@ function makeId(doc, chunkIndex) {
  * Run any ingestion method through the same pipeline.
  * `embed` and `store` can be swapped out in tests.
  *
+ * Every stored chunk belongs to a catalog document. Pass its id as `documentId`, or pass a function that
+ * returns (or resolves to) the id. A function is called with { source, sourceKey } only after the source
+ * has been read and embedded, so a source that can't be read leaves no catalog document behind.
+ *
  * @param {import("./Ingestor.js").Ingestor} ingestor
- * @returns {Promise<{ source: string, sourceKey: string, chunks: number }>}
+ * @param {object} [options]
+ * @param {number | ((info: { source: string, sourceKey: string }) => number | Promise<number>)} [options.documentId]
+ * @returns {Promise<{ source: string, sourceKey: string, chunks: number, documentId: number }>}
  */
-export async function ingest(ingestor, { embed = defaultEmbed, store = supabaseStore } = {}) {
+export async function ingest(ingestor, { embed = defaultEmbed, store = supabaseStore, documentId } = {}) {
   store.assertConfigured?.(); // fail fast, before scraping and embedding
   const documents = await ingestor.load();
   if (documents.length === 0) {
@@ -74,6 +80,11 @@ export async function ingest(ingestor, { embed = defaultEmbed, store = supabaseS
   const embeddings = await embed(rows.map((row) => row.content));
   rows.forEach((row, i) => (row.embedding = embeddings[i]));
 
-  await store.replaceSource(ingestor.sourceKey, rows, ingestedAt);
-  return { source: documents[0].source, sourceKey: ingestor.sourceKey, chunks: rows.length };
+  const owner = typeof documentId === "function"
+    ? await documentId({ source: documents[0].source, sourceKey: ingestor.sourceKey })
+    : documentId;
+  rows.forEach((row) => (row.document_id = owner));
+
+  await store.replaceSource(owner, rows, ingestedAt);
+  return { source: documents[0].source, sourceKey: ingestor.sourceKey, chunks: rows.length, documentId: owner };
 }

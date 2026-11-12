@@ -1,23 +1,26 @@
-// Command-line ingestion, handy for seeding the knowledge base. Run from the repo root
+// Command-line ingestion, handy for seeding the dataset. Run from the repo root
 // (paths are relative to server/, and Supabase settings are read from the repo-root .env):
 //   npm run ingest -- ./docs/money_smart.pdf "Money Smart for Older Adults Resource Guide"
 //   npm run ingest -- https://www.ncoa.org/article/understanding-deepfakes-what-older-adults-need-to-know/
 //   npm run ingest -- --list sources.txt      (one path or URL per line)
+// Each source becomes a document in the dataset, just like adding it on the Developer Tools page.
 import fs from "node:fs/promises";
 
-import { addFile, addWebPage } from "../ingestion/knowledgeBase.js";
+import { createKnowledgeBase } from "../ingestion/knowledgeBase.js";
 
-// The only place that decides which ingestion method to use. Files go through addFile
-// so their originals are saved and the source can be reloaded from the dashboard.
+const knowledge = createKnowledgeBase();
+
+// The only place that decides which ingestion method to use. Files keep their originals,
+// so the document can be reloaded later from the website.
 async function add(target, title) {
-  if (/^https?:\/\//i.test(target)) return addWebPage(target, { title });
-  return addFile({ buffer: await fs.readFile(target), fileName: target, title });
+  if (/^https?:\/\//i.test(target)) return knowledge.addUrl({ url: target, title });
+  return knowledge.addFile({ buffer: await fs.readFile(target), fileName: target, title });
 }
 
 async function run(target, title) {
   try {
-    const result = await add(target, title);
-    console.log(`OK    ${result.chunks} chunks  ${result.source}`);
+    const { document, chunks } = await add(target, title);
+    console.log(`OK    ${chunks} chunks  ${document.title}`);
   } catch (err) {
     console.error(`FAIL  ${target}\n      ${err.message}`);
     process.exitCode = 1;

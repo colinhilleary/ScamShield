@@ -68,6 +68,37 @@ describe('createRetriever', () => {
     assert.equal(passages.length, 1);
   });
 
+  it('takes the web address from the catalog row, falling back to the chunk metadata', async () => {
+    const retrieve = createRetriever({
+      isConfigured: () => true,
+      embedQuestion: fakeEmbed,
+      search: async () => [
+        row({ source_url: 'https://catalog.example/web-address', metadata: { url: 'https://chunk.example/old', chunk: 0 } }),
+        row({ id: 'c1', source_url: '', metadata: { url: 'https://chunk.example/old', chunk: 1 } }),
+        row({ id: 'd1', source_url: '', metadata: { chunk: 2 } }),
+      ],
+    });
+    const { passages } = await retrieve('Where is this from?');
+    assert.deepEqual(passages.map((p) => p.source_url), ['https://catalog.example/web-address', 'https://chunk.example/old', '']);
+  });
+
+  it('gives up after the time limit instead of leaving the chat waiting', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const never = new Promise(() => {}); // a search that never answers
+    const retrieve = createRetriever({
+      isConfigured: () => true,
+      embedQuestion: async () => never,
+      search: async () => [],
+      timeoutMs: 20,
+    });
+    const started = Date.now();
+    assert.deepEqual(await retrieve('Is this a scam?'), { passages: [], status: 'unavailable' });
+    assert.ok(Date.now() - started < 1000);
+
+    const slowSearch = createRetriever({ isConfigured: () => true, embedQuestion: fakeEmbed, search: () => never, timeoutMs: 20 });
+    assert.deepEqual(await slowSearch('Is this a scam?'), { passages: [], status: 'unavailable' });
+  });
+
   it('reports unavailable instead of throwing when the search fails', async (t) => {
     t.mock.method(console, 'error', () => {}); // keep the expected log out of the test output
     for (const failing of [

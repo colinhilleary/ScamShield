@@ -1,93 +1,184 @@
-// Knowledge-base operations used by the routes and scripts: add sources, and the
-// Administrator's clear / reload / remove (story 11). The pipeline does the actual
-// clean -> chunk -> embed -> store work; this file decides what to feed it.
+// Everything a developer or administrator does with the dataset, in one place: add a file or a web page,
+// edit a document, replace its file, reload it, remove it, or clear everything. The catalog
+// (services/dataset.js) keeps the documents and their original files; the pipeline does the actual
+// load -> clean -> chunk -> embed -> store work; this file decides what to feed it and records the result.
+import path from "node:path";
+
+import { DatasetError } from "../errors.js";
+import { createDatasetService } from "../services/dataset.js";
+import { SupabaseError } from "../supabase/client.js";
 import { embed as defaultEmbed, EmbeddingError } from "./embedder.js";
 import { FileIngestor } from "./FileIngestor.js";
-import * as supabaseStore from "./knowledgeStore.js";
+import * as knowledgeStore from "./knowledgeStore.js";
 import { ingest } from "./pipeline.js";
 import { WebPageIngestor } from "./WebPageIngestor.js";
 
-const CONTENT_TYPES = { ".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown" };
+export const CONTENT_TYPES = { ".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown" };
 
-/** The source asked for isn't in the knowledge base. */
-export class SourceNotFoundError extends Error {}
-
-/** A source couldn't be reloaded, but the knowledge base itself is fine (its old chunks are kept). */
+/** A document couldn't be reloaded, but the dataset itself is fine (its old passages are kept). */
 export class ReloadError extends Error {}
 
-/**
- * Ingestion method 1: add an uploaded file, and keep the original so it can be reloaded later.
- * @param {{ buffer: Buffer, fileName: string, title?: string }} file
- */
-export async function addFile(file, { embed = defaultEmbed, store = supabaseStore } = {}) {
-  const ingestor = new FileIngestor(file);
-  const result = await ingest(ingestor, { embed, store });
-  const ext = ingestor.fileName.slice(ingestor.fileName.lastIndexOf(".")).toLowerCase();
-  await store.saveOriginalFile(ingestor.sourceKey, file.buffer, CONTENT_TYPES[ext]);
-  return result;
+/** 'failed' if the last processing failed, 'processed' once it has worked, otherwise 'unprocessed'. */
+export function statusOf(document) {
+  if (document.process_error) return "failed";
+  return document.processed_at ? "processed" : "unprocessed";
 }
 
-/** Ingestion method 2: scrape and add a web page. */
-export async function addWebPage(url, { title } = {}, { embed = defaultEmbed, store = supabaseStore } = {}) {
-  return ingest(new WebPageIngestor(url, { title }), { embed, store });
-}
+const withStatus = (document) => ({ ...document, status: statusOf(document) });
 
 /**
- * Rebuild one source's chunks from its original: re-scrape the web page, or
- * re-read the saved file. If it fails, the source's existing chunks are left alone.
+ * @param {object} [options]  every part can be swapped out, so tests run without Supabase or the embedding model
+ * @param {ReturnType<typeof createDatasetService>} [options.catalog]
+ * @param {typeof knowledgeStore} [options.chunks]  the chunk store: assertConfigured, replaceSource
+ * @param {(texts: string[]) => Promise<number[][]>} [options.embed]
+ * @param {(file: object) => import("./Ingestor.js").Ingestor} [options.makeFileIngestor]
+ * @param {(url: string, options: object) => import("./Ingestor.js").Ingestor} [options.makeWebIngestor]
  */
-export async function reloadSource(sourceKey, { embed = defaultEmbed, store = supabaseStore } = {}) {
-  const source = await store.getSource(sourceKey);
-  if (!source) throw new SourceNotFoundError("That source isn't in the knowledge base.");
-
-  let ingestor;
-  if (source.sourceType === "web_scrape" && source.url) {
-    ingestor = new WebPageIngestor(source.url, { title: source.source });
-  } else if (source.sourceType === "file_upload" && source.fileName) {
-    const buffer = await store.loadOriginalFile(sourceKey);
-    if (!buffer) {
-      throw new ReloadError("Its original file wasn't saved (it was added before reloading existed). Upload it again.");
-    }
-    ingestor = new FileIngestor({ buffer, fileName: source.fileName, title: source.source });
-  } else {
-    throw new ReloadError(`Sources of type "${source.sourceType}" can't be reloaded.`);
+export function createKnowledgeBase({
+  catalog = createDatasetService(),
+  chunks = knowledgeStore,
+  embed = defaultEmbed,
+  makeFileIngestor = (file) => new FileIngestor(file),
+  makeWebIngestor = (url, options) => new WebPageIngestor(url, options),
+} = {}) {
+  /** Record the result of processing, and return the document as the API shows it. */
+  async function finish(documentId, result) {
+    await catalog.setProcessing(documentId, { chunkCount: result.chunks });
+    return { document: withStatus(await catalog.get(documentId)), chunks: result.chunks };
   }
-  return ingest(ingestor, { embed, store });
-}
 
-/**
- * Reload every source, one at a time. A source that fails (page gone, no saved file)
- * is reported and keeps its old chunks; a problem with Supabase or the embedding
- * model stops the whole reload, since every other source would fail the same way.
- *
- * @returns {Promise<Array<{ sourceKey: string, source: string, ok: boolean, chunks?: number, error?: string }>>}
- */
-export async function reloadAll({ embed = defaultEmbed, store = supabaseStore } = {}) {
-  const results = [];
-  for (const source of await store.listSources()) {
-    try {
-      const { chunks } = await reloadSource(source.sourceKey, { embed, store });
-      results.push({ sourceKey: source.sourceKey, source: source.source, ok: true, chunks });
-    } catch (err) {
-      if (err instanceof supabaseStore.KnowledgeStoreError || err instanceof EmbeddingError) throw err;
-      results.push({ sourceKey: source.sourceKey, source: source.source, ok: false, error: err.message });
-    }
-  }
-  return results;
-}
+  const kb = {
+    async list() {
+      return (await catalog.list()).map(withStatus);
+    },
 
-/** Remove one source (chunks + saved file). */
-export async function removeSource(sourceKey, { store = supabaseStore } = {}) {
-  const chunks = await store.removeSource(sourceKey);
-  if (chunks === 0) throw new SourceNotFoundError("That source isn't in the knowledge base.");
-  return { sourceKey, chunks };
-}
+    async get(id) {
+      return withStatus(await catalog.get(id));
+    },
 
-/** Delete everything: all chunks and all saved files. */
-export function clearAll({ store = supabaseStore } = {}) {
-  return store.clearAll();
-}
+    /**
+     * Ingestion method 1: add an uploaded file as a document, keeping the original so it can be reloaded.
+     * Adding a file with the same name again replaces that document's passages.
+     * @param {{ buffer: Buffer, fileName: string, title?: string, category?: string, description?: string, enabled?: boolean }} file
+     */
+    async addFile({ buffer, fileName, title, category, description, enabled }) {
+      const ingestor = makeFileIngestor({ buffer, fileName, title });
+      let document;
+      const result = await ingest(ingestor, {
+        embed,
+        store: chunks,
+        documentId: async () => {
+          document = await catalog.ensure({ sourceKey: ingestor.sourceKey, sourceType: "file", title: ingestor.title, category, description, enabled });
+          return document.id;
+        },
+      });
+      await catalog.attachFile(document.id, {
+        revision: document.revision,
+        filename: ingestor.fileName,
+        bytes: buffer,
+        contentType: CONTENT_TYPES[path.extname(ingestor.fileName).toLowerCase()],
+      });
+      return finish(document.id, result);
+    },
 
-export function listSources({ store = supabaseStore } = {}) {
-  return store.listSources();
+    /** Ingestion method 2: scrape a web page and add it as a document. */
+    async addUrl({ url, title, category, description, enabled }) {
+      const ingestor = makeWebIngestor(url, { title });
+      let document;
+      const result = await ingest(ingestor, {
+        embed,
+        store: chunks,
+        documentId: async ({ source }) => {
+          document = await catalog.ensure({
+            sourceKey: ingestor.sourceKey, sourceType: "url", title: title || source, sourceUrl: ingestor.url, category, description, enabled,
+          });
+          return document.id;
+        },
+      });
+      return finish(document.id, result);
+    },
+
+    /** Change a document's title, category, notes, web address or included switch. `body.revision` is required. */
+    async update(id, body) {
+      return withStatus(await catalog.update(id, body));
+    },
+
+    /** Swap a document's file for a new one and reprocess it. `revision` must be the one the editor last saw. */
+    async replaceFile(id, { buffer, fileName, revision }) {
+      const document = await catalog.get(id);
+      if (document.source_type === "url") throw new DatasetError(400, "A web page has no file to replace.");
+      if (revision !== document.revision) throw new DatasetError(409, "This document changed. Reload it before saving again.");
+
+      const ingestor = makeFileIngestor({ buffer, fileName, title: document.title });
+      const result = await ingest(ingestor, { embed, store: chunks, documentId: id });
+      await catalog.attachFile(id, {
+        revision: document.revision,
+        filename: ingestor.fileName,
+        bytes: buffer,
+        contentType: CONTENT_TYPES[path.extname(ingestor.fileName).toLowerCase()],
+      });
+      return finish(id, result);
+    },
+
+    /**
+     * Rebuild a document's passages from its original: re-read the stored file, or fetch the web page again.
+     * If that fails the existing passages are left alone and the failure is shown on the document.
+     */
+    async reload(id) {
+      const document = await catalog.get(id);
+      try {
+        let ingestor;
+        if (document.source_type === "url") {
+          if (!document.source_url) throw new ReloadError("This document has no web address to read.");
+          ingestor = makeWebIngestor(document.source_url, { title: document.title });
+        } else {
+          const stored = await catalog.downloadFile(id);
+          if (!stored) throw new ReloadError("Its original file wasn't stored. Upload it again.");
+          ingestor = makeFileIngestor({ buffer: stored.bytes, fileName: stored.filename, title: document.title });
+        }
+        return await finish(id, await ingest(ingestor, { embed, store: chunks, documentId: id }));
+      } catch (error) {
+        await catalog.setProcessing(id, { error: error.message }).catch(() => {});
+        throw error;
+      }
+    },
+
+    /**
+     * Reload every document, one at a time. A document that fails (page gone, no stored file) is reported and
+     * keeps its old passages; a problem with Supabase or the embedding model stops the whole reload, since
+     * every other document would fail the same way.
+     * @returns {Promise<Array<{ id: number, title: string, ok: boolean, chunks?: number, error?: string }>>}
+     */
+    async reloadAll() {
+      const results = [];
+      for (const document of await catalog.list()) {
+        try {
+          const { chunks: count } = await kb.reload(document.id);
+          results.push({ id: document.id, title: document.title, ok: true, chunks: count });
+        } catch (error) {
+          if (error instanceof SupabaseError || error instanceof EmbeddingError) throw error;
+          results.push({ id: document.id, title: document.title, ok: false, error: error.message });
+        }
+      }
+      return results;
+    },
+
+    /** Remove a document, its stored file and its passages. */
+    async remove(id) {
+      const document = await catalog.remove(id);
+      return { id, title: document.title, chunks: document.chunk_count };
+    },
+
+    /** Delete every document, passage and stored file. */
+    clearAll() {
+      return catalog.clear();
+    },
+
+    /** @returns {Promise<{ bytes: Buffer, filename: string } | null>} null if no file was stored */
+    downloadFile(id) {
+      return catalog.downloadFile(id);
+    },
+  };
+
+  return kb;
 }
