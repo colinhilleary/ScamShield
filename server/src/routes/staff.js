@@ -15,7 +15,7 @@ const DEVELOPER_STORIES = [
 // Administrator user stories (handout #10-12).
 const ADMIN_STORIES = [
   { number: 10, title: 'Monitor system performance (latency, failures)' },
-  { number: 11, title: "Manually clear or reload the chatbot's knowledge base" },
+  { number: 11, title: "Manually clear or reload the chatbot's knowledge base", path: '/dashboard#knowledge-base' },
   { number: 12, title: 'View basic usage logs (queries, timestamps, response times)' },
 ];
 
