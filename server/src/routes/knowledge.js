@@ -25,7 +25,7 @@ function sourceKeyFrom(req, { required }) {
 
 export function knowledgeRoutes() {
   const router = express.Router();
-  router.use(requireRole(ROLES.ADMINISTRATOR));
+  router.use(requireRole(ROLES.ADMINISTRATOR, ROLES.DEVELOPER));
 
   router.get("/sources", handle(async (_req, res) => {
     res.json({ sources: await listSources() });
