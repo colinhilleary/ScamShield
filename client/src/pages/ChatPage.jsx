@@ -39,12 +39,19 @@ export default function ChatPage() {
     setSending(true);
 
     let reply;
+    let sources = [];
+    let answerType;
+    let retrievalStatus;
     try {
-      reply = (await api.post('/api/chat/send', { message: question })).reply;
+      const data = await api.post('/api/chat/send', { message: question });
+      reply = data.reply;
+      sources = data.sources || [];
+      answerType = data.answerType;
+      retrievalStatus = data.retrievalStatus;
     } catch (error) {
       reply = errorMessage(error);
     }
-    setMessages((all) => all.map((m) => (m.id === replyId ? { ...m, text: reply } : m)));
+    setMessages((all) => all.map((m) => (m.id === replyId ? { ...m, text: reply, sources, answerType, retrievalStatus } : m)));
     setSending(false);
     inputRef.current?.focus();
   }
@@ -73,7 +80,20 @@ export default function ChatPage() {
 
       <div ref={windowRef} className="chat-window" role="log" aria-live="polite" aria-label="Conversation">
         {messages.map((m) => (
-          <div key={m.id} className={`msg msg-${m.who}`}>{m.text}</div>
+          <div key={m.id} className={`msg msg-${m.who}`}>
+            {m.answerType === 'general' && <p className="answer-label">General guidance · {m.retrievalStatus === 'not_implemented' ? 'Dataset retrieval is not connected' : 'No matching dataset source'}</p>}
+            {m.text}
+            {m.sources?.length > 0 && (
+              <div className="chat-sources">
+                <strong>Retrieved sources</strong>
+                <ul>{m.sources.map((source) => (
+                  <li key={source.id}>[{source.number}] {source.source_url
+                    ? <a href={source.source_url} target="_blank" rel="noopener noreferrer">{source.title}</a>
+                    : source.title} (revision {source.revision})</li>
+                ))}</ul>
+              </div>
+            )}
+          </div>
         ))}
       </div>
 

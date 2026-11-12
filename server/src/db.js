@@ -28,6 +28,7 @@ const SCHEMA = `
     explanation TEXT NOT NULL,
     position    INTEGER NOT NULL DEFAULT 0
   );
+
 `;
 
 function seedQuizQuestions(db) {

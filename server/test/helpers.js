@@ -7,7 +7,9 @@ export const PASSWORD = 'pass-12345-x';
 /** Start the app on a random port with a fresh in-memory database. */
 export async function startTestServer(options = {}) {
   const db = openDb(':memory:');
-  const app = createApp({ db, authLimit: { windowMs: 60_000, max: 1000 }, ...options });
+  // Stub the chat reply so tests never call the real Gemini API.
+  const chatReply = async (message) => `Test reply to: ${message}`;
+  const app = createApp({ db, authLimit: { windowMs: 60_000, max: 1000 }, chatReply, ...options });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });

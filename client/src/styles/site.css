@@ -175,3 +175,21 @@ label.field-label { display: block; font-weight: 700; margin-bottom: 6px; }
 
 .sr-only { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 
+/* Dataset editor and chat references use the existing theme. */
+input[type="url"] { width: 100%; font: inherit; padding: 12px; color: var(--text); background: var(--card); border: 2px solid var(--border); border-radius: 10px; }
+input[type="file"] { max-width: 100%; font: inherit; }
+.dataset-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.dataset-heading h2, .dataset-heading h3, .dataset-heading p { margin: 0; }
+.dataset-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.dataset-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.document-list { list-style: none; padding: 0; }
+.document-list h3 { overflow-wrap: anywhere; }
+.document-meta, .answer-label { color: var(--muted); font-size: 0.9rem; }
+.answer-label { margin: 0 0 8px; white-space: normal; }
+.document-status { padding: 4px 12px; border-radius: 999px; background: var(--surface-alt); font-size: 0.9rem; }
+.document-enabled { background: var(--good-bg); color: var(--good); }
+.chat-sources { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; font-size: 0.9rem; white-space: normal; }
+.chat-sources ul { padding-left: 22px; margin: 6px 0 0; }
+.chat-sources a, .document-list a { color: var(--accent-text); }
+button:disabled { cursor: wait; opacity: 0.65; }
+
