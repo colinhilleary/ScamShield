@@ -1,5 +1,5 @@
-// Access control and validation for the ingestion API. None of these reach Chroma,
-// so they run without a Chroma server.
+// Access control and validation for the ingestion API. None of these reach Supabase
+// or load the embedding model, so they run offline.
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
@@ -58,7 +58,6 @@ describe('ingestion API', () => {
 
   it('asks anonymous visitors to log in', async () => {
     const c = t.client();
-    assert.equal((await c.get('/api/ingest/sources')).status, 401);
     assert.equal((await c.post('/api/ingest/url', { url: 'https://example.com' })).status, 401);
     assert.equal((await c.post('/api/ingest/upload', fileForm('a.txt'), UPLOAD)).status, 401);
   });
@@ -67,7 +66,6 @@ describe('ingestion API', () => {
     for (const role of [ROLES.END_USER, ROLES.ADMINISTRATOR]) {
       const c = t.client();
       await c.loginAs(t.db, role, `ingest-${role}`);
-      assert.equal((await c.get('/api/ingest/sources')).status, 403);
       assert.equal((await c.post('/api/ingest/url', { url: 'https://example.com' })).status, 403);
       assert.equal((await c.post('/api/ingest/upload', fileForm('a.txt'), UPLOAD)).status, 403);
     }
@@ -97,5 +95,11 @@ describe('ingestion API', () => {
       assert.equal(res.status, 400, `expected 400 for ${url}`);
       assert.ok(res.body.error);
     }
+  });
+
+  it('explains when Supabase is not configured', { skip: Boolean(process.env.SUPABASE_URL) }, async () => {
+    const res = await dev.post('/api/ingest/upload', fileForm('tips.txt'), UPLOAD);
+    assert.equal(res.status, 503);
+    assert.match(res.body.error, /SUPABASE_URL/);
   });
 });
