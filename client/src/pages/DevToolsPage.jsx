@@ -8,7 +8,7 @@ export default function DevToolsPage() {
     <>
       <h1>Developer Tools</h1>
       <p className="lead">For developers managing the chatbot's knowledge base and behavior.</p>
-      {/* The story list is also how developers reach feature pages such as /dev/ingest. */}
+      {/* The story list links to the parts of this page, and to feature pages as they are built. */}
       <StoryList endpoint="/api/dev" />
       <DatasetManager />
     </>

@@ -188,6 +188,14 @@ input[type="file"] { max-width: 100%; font: inherit; }
 .answer-label { margin: 0 0 8px; white-space: normal; }
 .document-status { padding: 4px 12px; border-radius: 999px; background: var(--surface-alt); font-size: 0.9rem; }
 .document-enabled { background: var(--good-bg); color: var(--good); }
+.document-status.choice { display: inline-flex; align-items: center; padding: 4px 12px; cursor: pointer; }
+.document-status.choice input { width: 18px; height: 18px; margin-right: 8px; }
+.document-process { margin: 8px 0; font-size: 0.95rem; }
+.document-process-processed { color: var(--good); }
+.document-process-failed { color: var(--bad); }
+.document-process-unprocessed { color: var(--muted); }
+.inline-form { margin-top: 14px; padding-top: 14px; border-top: 2px solid var(--border); }
+.inline-form label { display: block; font-weight: 700; margin-bottom: 6px; }
 .chat-sources { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; font-size: 0.9rem; white-space: normal; }
 .chat-sources ul { padding-left: 22px; margin: 6px 0 0; }
 .chat-sources a, .document-list a { color: var(--accent-text); }
