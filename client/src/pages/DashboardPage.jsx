@@ -9,6 +9,7 @@ export default function DashboardPage() {
       <h1>Admin Dashboard</h1>
       <p className="lead">For administrators monitoring and maintaining the chatbot.</p>
       <KnowledgeBasePanel />
+      {/* The story list links to feature pages, e.g. story 11 jumps to the knowledge base card above. */}
       <StoryList endpoint="/api/dashboard" />
     </>
   );
