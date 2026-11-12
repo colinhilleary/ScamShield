@@ -27,9 +27,10 @@ export const UPLOAD_HEADER_VALUE = 'ScamShield';
  * @param {string} [options.clientDir]    built React app to serve (client/dist)
  * @param {{windowMs: number, max: number}} [options.authLimit]  login/signup rate limit
  * @param {function} [options.chatReply]  reply provider override for offline tests
+ * @param {function} [options.chatRetrieve]  knowledge-base retrieval override for offline tests
  * @param {object} [options.dataset]  Supabase source catalog and file store
  */
-export function createApp({ db, production = false, clientDir, authLimit = { windowMs: 60_000, max: 20 }, chatReply, dataset = createDatasetService() }) {
+export function createApp({ db, production = false, clientDir, authLimit = { windowMs: 60_000, max: 20 }, chatReply, chatRetrieve, dataset = createDatasetService() }) {
   const app = express();
   app.disable('x-powered-by');
   if (production) app.set('trust proxy', 1);
@@ -64,7 +65,7 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api/auth', authRoutes({ db, sessions, limit: authLimit }));
-  app.use('/api/chat', chatRoutes({ reply: chatReply }));
+  app.use('/api/chat', chatRoutes({ reply: chatReply, retrieve: chatRetrieve }));
   app.use('/api/scan', scannerRoutes());
   app.use('/api/quiz', quizRoutes({ db }));
   app.use('/api/dev', developerRoutes());
