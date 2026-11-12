@@ -1,13 +1,26 @@
 // Small fetch wrapper for the Express API. Errors carry the server's message and any field errors.
 async function request(method, url, body) {
-  // FormData (file uploads) sets its own multipart Content-Type. The server only accepts multipart
-  // with this X-Requested-With header, which cross-site forms can't send (see server/src/app.js).
+  // Three kinds of body:
+  //  - FormData (multipart file upload) sets its own Content-Type. The server only accepts multipart
+  //    with the X-Requested-With header, which cross-site forms can't send (see server/src/app.js).
+  //  - Blob (raw PDF) is sent as-is to the authenticated document-file endpoint.
+  //  - anything else is JSON.
   const isForm = body instanceof FormData;
+  const isPdf = body instanceof Blob;
+  let headers;
+  if (isForm) headers = { 'X-Requested-With': 'ScamShield' };
+  else if (isPdf) {
+    headers = {
+      'Content-Type': 'application/pdf',
+      ...(body.name ? { 'X-File-Name': encodeURIComponent(body.name) } : {}),
+    };
+  } else headers = { 'Content-Type': 'application/json' };
+
   const res = await fetch(url, {
     method,
     credentials: 'same-origin',
-    headers: isForm ? { 'X-Requested-With': 'ScamShield' } : { 'Content-Type': 'application/json' },
-    body: method === 'GET' ? undefined : isForm ? body : JSON.stringify(body ?? {}),
+    headers,
+    body: method === 'GET' ? undefined : isForm || isPdf ? body : JSON.stringify(body ?? {}),
   });
 
   let data = null;
@@ -29,6 +42,7 @@ async function request(method, url, body) {
 export const api = {
   get: (url) => request('GET', url),
   post: (url, body) => request('POST', url, body),
+  patch: (url, body) => request('PATCH', url, body),
   /** POST a FormData (multipart) body, e.g. a file upload. */
   upload: (url, formData) => request('POST', url, formData),
 };
