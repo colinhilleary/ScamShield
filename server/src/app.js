@@ -60,11 +60,11 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
   app.use(sessions.middleware);
 
   app.use('/api/auth', authRoutes({ db, sessions, limit: authLimit }));
-  app.use('/api/chat', chatRoutes({ reply: chatReply, retrieve: chatRetrieve }));
+  app.use('/api/chat', chatRoutes({ db, reply: chatReply, retrieve: chatRetrieve }));
   app.use('/api/scan', scannerRoutes());
   app.use('/api/quiz', quizRoutes({ db }));
   app.use('/api/dev', developerRoutes());
-  app.use('/api/dashboard', dashboardRoutes());
+  app.use('/api/dashboard', dashboardRoutes({ db }));
   app.use('/api/documents', documentRoutes({ knowledge }));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
