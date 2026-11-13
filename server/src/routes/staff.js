@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import { requireRole } from '../auth.js';
 import { ROLES } from '../roles.js';
+import { getUsageLogs } from '../usageLogs.js';
 
 // Developer user stories (handout #5-9). Add a `path` once a feature page exists.
 const DEVELOPER_STORIES = [
@@ -16,7 +17,7 @@ const DEVELOPER_STORIES = [
 const ADMIN_STORIES = [
   { number: 10, title: 'Monitor system performance (latency, failures)' },
   { number: 11, title: "Manually clear or reload the chatbot's knowledge base", path: '/dashboard#knowledge-base' },
-  { number: 12, title: 'View basic usage logs (queries, timestamps, response times)' },
+  { number: 12, title: 'View basic usage logs (queries, timestamps, response times)', path: '/dashboard#usage-logs' }
 ];
 
 export function developerRoutes() {
@@ -26,6 +27,17 @@ export function developerRoutes() {
   return router;
 }
 
+export function dashboardRoutes({ db }) {
+  const router = Router();
+  router.use(requireRole(ROLES.ADMINISTRATOR));
+  router.get('/', (_req, res) => res.json({ stories: ADMIN_STORIES }));
+  // Administrator story 12: usage logs. ?days= picks the window (1-90, default 7).
+  router.get('/logs', (req, res) => {
+    const days = Math.min(90, Math.max(1, Number.parseInt(req.query.days, 10) || 7));
+    res.json(getUsageLogs(db, { days }));
+  });
+  return router;
+}
 export function dashboardRoutes() {
   const router = Router();
   router.use(requireRole(ROLES.ADMINISTRATOR));

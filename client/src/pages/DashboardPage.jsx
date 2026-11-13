@@ -1,5 +1,6 @@
 import KnowledgeBasePanel from '../components/KnowledgeBasePanel.jsx';
 import StoryList from '../components/StoryList.jsx';
+import UsageLogsPanel from '../components/UsageLogsPanel.jsx';
 import { useTitle } from '../useTitle.js';
 
 export default function DashboardPage() {
@@ -8,6 +9,7 @@ export default function DashboardPage() {
     <>
       <h1>Admin Dashboard</h1>
       <p className="lead">For administrators monitoring and maintaining the chatbot.</p>
+      <UsageLogsPanel />
       <KnowledgeBasePanel />
       {/* The story list links to feature pages, e.g. story 11 jumps to the knowledge base card above. */}
       <StoryList endpoint="/api/dashboard" />
