@@ -1,5 +1,4 @@
-// Usage logs (Administrator story 12): one row per chat question in the chat_logs table (see db.js),
-// and the summary the dashboard shows. Only the length of a question is stored, never its text.
+// One row per chat question: timestamp, response time and optional user ID.
 
 const RECENT_LIMIT = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -9,78 +8,61 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * a logging problem should never turn a good answer into an error.
  *
  * @param {import('node:sqlite').DatabaseSync | undefined} db
- * @param {{ userId: number | null, responseMs: number, httpStatus: number, retrievalStatus: string | null,
- *   sourceCount: number, messageLength: number }} entry
+ * @param {{ userId?: number | null, responseMs: number }} entry
  */
-export function logChatQuery(db, { userId = null, responseMs, httpStatus, retrievalStatus = null, sourceCount = 0, messageLength }) {
+export function logChatQuery(db, { userId = null, responseMs }) {
   if (!db) return;
   try {
     db.prepare(
-      `INSERT INTO chat_logs (created_at, user_id, response_ms, http_status, retrieval_status, source_count, message_length)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(Date.now(), userId, Math.max(0, Math.round(responseMs)), httpStatus, retrievalStatus, sourceCount, messageLength);
+      'INSERT INTO chat_logs (created_at, user_id, response_ms) VALUES (?, ?, ?)',
+    ).run(Date.now(), userId, Math.max(0, Math.round(responseMs)));
   } catch (error) {
     console.error('Could not record the chat usage log:', error.message);
   }
 }
 
-/** The value below which `fraction` of the sorted numbers fall (nearest-rank method). */
-function percentile(sorted, fraction) {
-  if (!sorted.length) return 0;
-  return sorted[Math.min(sorted.length - 1, Math.ceil(fraction * sorted.length) - 1)];
-}
-
 /**
  * What the dashboard shows for the last `days` days.
  * @returns {{ days: number,
- *   summary: { total: number, avgMs: number, p95Ms: number, errors: number },
+ *   summary: { total: number, avgMs: number },
  *   perDay: Array<{ day: string, count: number }>,
- *   recent: Array<{ id: number, createdAt: number, username: string | null, responseMs: number,
- *     httpStatus: number, retrievalStatus: string | null, sourceCount: number }> }}
+ *   recent: Array<{ id: number, createdAt: number, userId: number | null, responseMs: number }> }}
  */
 export function getUsageLogs(db, { days = 7, now = Date.now() } = {}) {
+  days = Math.min(90, Math.max(1, Number.parseInt(days, 10) || 7));
   const since = now - days * DAY_MS;
-
-  const times = db
-    .prepare('SELECT response_ms AS ms FROM chat_logs WHERE created_at >= ? ORDER BY response_ms')
-    .all(since)
-    .map((row) => row.ms);
-  const { errors } = db
-    .prepare('SELECT COUNT(*) AS errors FROM chat_logs WHERE created_at >= ? AND http_status >= 400')
-    .get(since);
+  const totals = db.prepare(`
+    SELECT COUNT(*) AS total, COALESCE(AVG(response_ms), 0) AS avgMs
+    FROM chat_logs WHERE created_at BETWEEN ? AND ?
+  `).get(since, now);
 
   const perDay = db
     .prepare(
       `SELECT date(created_at / 1000, 'unixepoch') AS day, COUNT(*) AS count
-       FROM chat_logs WHERE created_at >= ? GROUP BY day ORDER BY day`,
+       FROM chat_logs WHERE created_at BETWEEN ? AND ? GROUP BY day ORDER BY day`,
     )
-    .all(since)
+    .all(since, now)
     .map((row) => ({ day: row.day, count: row.count }));
 
   const recent = db
     .prepare(
-      `SELECT l.id, l.created_at, u.username, l.response_ms, l.http_status, l.retrieval_status, l.source_count
-       FROM chat_logs l LEFT JOIN users u ON u.id = l.user_id
-       WHERE l.created_at >= ? ORDER BY l.created_at DESC, l.id DESC LIMIT ?`,
+      `SELECT id, created_at, user_id, response_ms
+       FROM chat_logs WHERE created_at BETWEEN ? AND ?
+       ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
-    .all(since, RECENT_LIMIT)
+    .all(since, now, RECENT_LIMIT)
     .map((row) => ({
       id: row.id,
       createdAt: row.created_at,
-      username: row.username ?? null,
+      userId: row.user_id,
       responseMs: row.response_ms,
-      httpStatus: row.http_status,
-      retrievalStatus: row.retrieval_status,
-      sourceCount: row.source_count,
     }));
 
   return {
     days,
     summary: {
-      total: times.length,
-      avgMs: times.length ? Math.round(times.reduce((sum, ms) => sum + ms, 0) / times.length) : 0,
-      p95Ms: percentile(times, 0.95),
-      errors,
+      total: totals.total,
+      avgMs: Math.round(totals.avgMs),
     },
     perDay,
     recent,

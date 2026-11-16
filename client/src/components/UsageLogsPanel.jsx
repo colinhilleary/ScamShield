@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react';
 
 import { api, errorMessage } from '../api.js';
 
-const RETRIEVAL_LABELS = { connected: 'Searched', unavailable: 'Search failed', not_configured: 'Not set up' };
-
 /** Administrator story 12: how the chatbot is being used (queries, timestamps, response times). */
 export default function UsageLogsPanel() {
   const [days, setDays] = useState(7);
@@ -45,8 +43,7 @@ export default function UsageLogsPanel() {
       {summary && (
         <>
           <p>
-            <strong>{summary.total}</strong> questions · average response <strong>{summary.avgMs} ms</strong> ·
-            slowest 5% over <strong>{summary.p95Ms} ms</strong> · <strong>{summary.errors}</strong> errors
+            <strong>{summary.total}</strong> queries · average response <strong>{summary.avgMs} ms</strong>
           </p>
 
           {logs.perDay.length > 0 && (
@@ -64,22 +61,16 @@ export default function UsageLogsPanel() {
                 <thead>
                   <tr>
                     <th scope="col">Time</th>
-                    <th scope="col">User</th>
+                    <th scope="col">User ID</th>
                     <th scope="col" className="num">Response time</th>
-                    <th scope="col">Result</th>
-                    <th scope="col">Knowledge base</th>
-                    <th scope="col" className="num">Sources</th>
                   </tr>
                 </thead>
                 <tbody>
                   {logs.recent.map((row) => (
                     <tr key={row.id}>
                       <td>{new Date(row.createdAt).toLocaleString()}</td>
-                      <td>{row.username ?? 'Guest'}</td>
+                      <td>{row.userId ?? 'Guest'}</td>
                       <td className="num">{row.responseMs} ms</td>
-                      <td>{row.httpStatus < 400 ? 'Answered' : `Error (${row.httpStatus})`}</td>
-                      <td>{RETRIEVAL_LABELS[row.retrievalStatus] ?? '—'}</td>
-                      <td className="num">{row.sourceCount}</td>
                     </tr>
                   ))}
                 </tbody>

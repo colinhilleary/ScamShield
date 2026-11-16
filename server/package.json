@@ -3,10 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --env-file-if-exists=../.env --env-file-if-exists=.env --watch src/index.js",
-    "start": "node --env-file-if-exists=../.env --env-file-if-exists=.env src/index.js",
+    "dev": "node --env-file-if-exists=../.env --watch src/index.js",
+    "start": "node --env-file-if-exists=../.env src/index.js",
     "test": "node --test",
-    "ingest": "node --env-file-if-exists=../.env --env-file-if-exists=.env src/scripts/ingest.js",
+    "ingest": "node --env-file-if-exists=../.env src/scripts/ingest.js",
     "user:create": "node scripts/createUser.js",
     "user:demo": "node scripts/createDemoUsers.js"
   },

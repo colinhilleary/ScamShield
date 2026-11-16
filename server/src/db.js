@@ -34,11 +34,7 @@ const SCHEMA = `
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at       INTEGER NOT NULL,
     user_id          INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    response_ms      INTEGER NOT NULL,
-    http_status      INTEGER NOT NULL,
-    retrieval_status TEXT,
-    source_count     INTEGER NOT NULL DEFAULT 0,
-    message_length   INTEGER NOT NULL
+    response_ms      INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS chat_logs_created_at ON chat_logs (created_at);
 

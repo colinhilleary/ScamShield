@@ -55,9 +55,8 @@ Set `NODE_ENV=production` when hosting (secure cookies, trusts the host's proxy)
 ## Configuration
 
 Settings live in a `.env` file in the repo root (copy [.env.example](.env.example)). It is gitignored, so
-never commit real keys, and never put a key in client code. The server reads it at startup, so restart
-`npm run dev` after changing it. (A `server/.env` is also still read, for setups made before the two were
-unified.)
+never commit real keys, and never put a key in client code. The npm commands load this file at startup,
+so restart `npm run dev` after changing it.
 
 | Variable | Feature | Notes |
 |---|---|---|
@@ -225,7 +224,7 @@ Chat, scanner and quiz are public, so no login is needed to use them. To protect
 server/
   src/
     app.js            Express app (middleware, routes, serves client/dist)
-    index.js          Loads .env, starts the server, logs which features are configured
+    index.js          Starts the server, logs which features are configured
     db.js             SQLite schema + quiz seed
     auth.js           Password hashing, sessions, requireRole, rate limit
     users.js          User creation and validation

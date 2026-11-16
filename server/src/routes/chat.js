@@ -16,13 +16,10 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
 
     // Usage log (Administrator story 12): time every valid question, including ones that fail.
     const started = performance.now();
-    let httpStatus = 500;
-    let retrievalStatus = null;
     // One numbered source per knowledge-base source, shared by all of its passages.
     const sources = [];
     try {
       const context = await retrieve(message);
-      retrievalStatus = context.status;
       const passages = context.passages.map((passage) => {
         let source = sources.find((item) => item.id === passage.source_key);
         if (!source) {
@@ -35,23 +32,17 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
       try {
         // Greetings and general questions still reach Gemini when retrieval has no match.
         const answer = await reply(message, { passages });
-        httpStatus = 200;
         res.json({ reply: answer, sources,
           answerType: sources.length ? 'with_sources' : 'general',
           retrievalStatus: context.status });
       } catch (error) {
         if (!(error instanceof ChatError)) throw error;
-        httpStatus = error.status;
         res.status(error.status).json({ error: error.message });
       }
     } finally {
       logChatQuery(db, {
         userId: req.user?.id ?? null,
         responseMs: performance.now() - started,
-        httpStatus,
-        retrievalStatus,
-        sourceCount: sources.length,
-        messageLength: message.length,
       });
     }
   });
