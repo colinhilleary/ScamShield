@@ -38,9 +38,3 @@ export function dashboardRoutes({ db }) {
   });
   return router;
 }
-export function dashboardRoutes() {
-  const router = Router();
-  router.use(requireRole(ROLES.ADMINISTRATOR));
-  router.get('/', (_req, res) => res.json({ stories: ADMIN_STORIES }));
-  return router;
-}
