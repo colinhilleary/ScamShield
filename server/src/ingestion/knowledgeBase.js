@@ -10,7 +10,8 @@ import { SupabaseError } from "../supabase/client.js";
 import { embed as defaultEmbed, EmbeddingError } from "./embedder.js";
 import { FileIngestor } from "./FileIngestor.js";
 import * as knowledgeStore from "./knowledgeStore.js";
-import { ingest } from "./pipeline.js";
+import { ingest, prepare } from "./pipeline.js";
+import { kindOf } from "./preprocess.js";
 import { WebPageIngestor } from "./WebPageIngestor.js";
 
 export const CONTENT_TYPES = { ".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown" };
@@ -25,6 +26,17 @@ export function statusOf(document) {
 }
 
 const withStatus = (document) => ({ ...document, status: statusOf(document) });
+
+const PREVIEW_MAX_CHARS = 60_000; // per text shown in the preview; the rest is cut so the page stays fast
+const PREVIEW_MAX_PASSAGES = 100;
+
+/** One text for the preview, with "page N" markers between the pages of a PDF. */
+function previewText(documents) {
+  const text = documents
+    .map((doc) => (doc.metadata?.page ? `--- page ${doc.metadata.page} ---\n${doc.text}` : doc.text))
+    .join("\n\n");
+  return { text: text.slice(0, PREVIEW_MAX_CHARS), truncated: text.length > PREVIEW_MAX_CHARS };
+}
 
 /**
  * @param {object} [options]  every part can be swapped out, so tests run without Supabase or the embedding model
@@ -44,7 +56,7 @@ export function createKnowledgeBase({
   /** Record the result of processing, and return the document as the API shows it. */
   async function finish(documentId, result) {
     await catalog.setProcessing(documentId, { chunkCount: result.chunks });
-    return { document: withStatus(await catalog.get(documentId)), chunks: result.chunks };
+    return { document: withStatus(await catalog.get(documentId)), chunks: result.chunks, cleaning: result.cleaning };
   }
 
   const kb = {
@@ -177,6 +189,32 @@ export function createKnowledgeBase({
     /** @returns {Promise<{ bytes: Buffer, filename: string } | null>} null if no file was stored */
     downloadFile(id) {
       return catalog.downloadFile(id);
+    },
+
+    /**
+     * Developer story 7: show what cleaning would do to a file, a web page or pasted text, without adding
+     * anything. Nothing is embedded or stored, so this works even when Supabase isn't set up.
+     * Give exactly one of `file`, `url` or `text` (`format: "markdown"` treats pasted text as Markdown).
+     */
+    async preview({ file, url, text, format }) {
+      let ingestor;
+      if (file) ingestor = makeFileIngestor({ buffer: file.buffer, fileName: file.fileName });
+      else if (url) ingestor = makeWebIngestor(url, {});
+      else ingestor = makeFileIngestor({ buffer: Buffer.from(text), fileName: format === "markdown" ? "pasted.md" : "pasted.txt" });
+
+      const { source, loaded, documents, rows, report } = await prepare(ingestor);
+      const before = previewText(loaded);
+      const after = previewText(documents);
+      return {
+        source,
+        kind: kindOf(loaded[0]),
+        report,
+        before: before.text,
+        after: after.text,
+        truncated: before.truncated || after.truncated || rows.length > PREVIEW_MAX_PASSAGES,
+        passageCount: rows.length,
+        passages: rows.slice(0, PREVIEW_MAX_PASSAGES).map((row) => ({ text: row.content, page: row.metadata.page ?? null })),
+      };
     },
   };
 

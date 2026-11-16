@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { MAX_DOCUMENT_NOTES, MAX_FILE_BYTES, MAX_FILE_MB } from '../../../shared/datasetLimits.js';
 import { api, errorMessage } from '../api.js';
+import { cleaningSummary } from '../cleaning.js';
 import FormField from './FormField.jsx';
 
 const FILE_PATTERN = /\.(pdf|txt|md)$/i;
@@ -14,7 +15,7 @@ export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
  * splits it into passages and stores them, so this can take a while for a large file.
  *
  * @param {object} props
- * @param {(result: { document: object, chunks: number }) => void} props.onAdded
+ * @param {(result: { document: object, chunks: number, cleaning: object }) => void} props.onAdded
  */
 export default function AddDocumentForm({ onAdded }) {
   const [kind, setKind] = useState('file'); // 'file' | 'url'
@@ -134,7 +135,7 @@ export default function AddDocumentForm({ onAdded }) {
           {error && <p className="feedback feedback-wrong" role="alert">{error}</p>}
           {result && (
             <p className="feedback feedback-right">
-              Added <strong>{result.document.title}</strong> as {plural(result.chunks, 'passage')}.
+              Added <strong>{result.document.title}</strong> as {plural(result.chunks, 'passage')}. {cleaningSummary(result.cleaning)}
             </p>
           )}
         </div>

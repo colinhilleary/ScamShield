@@ -201,3 +201,20 @@ input[type="file"] { max-width: 100%; font: inherit; }
 .chat-sources a, .document-list a { color: var(--accent-text); }
 button:disabled { cursor: wait; opacity: 0.65; }
 
+/* Developer story 7: Preview cleaning. Before/after side by side, stacked on narrow screens. */
+.preview-result { margin-top: 20px; padding-top: 16px; border-top: 2px solid var(--border); }
+.preview-result h3 { overflow-wrap: anywhere; margin-bottom: 4px; }
+.preview-result .data-table { margin: 12px 0 16px; }
+.preview-panes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.preview-panes > div { min-width: 0; }
+.preview-panes h4 { margin: 0 0 6px; }
+.preview-text { margin: 0; max-height: 420px; overflow: auto; padding: 12px; font-size: 0.85rem; line-height: 1.45;
+  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-alt); color: var(--text); border: 2px solid var(--border); border-radius: 10px; }
+.preview-result details summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
+.passage-list { padding-left: 28px; }
+.passage-list li { margin-bottom: 12px; }
+.passage-list p { margin: 4px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .preview-panes { grid-template-columns: 1fr; }
+}
+

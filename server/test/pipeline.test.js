@@ -49,7 +49,9 @@ describe('ingest', () => {
       documentId: 7,
     });
 
-    assert.deepEqual(result, { source: 'Phone tips', sourceKey: 'file:tips.txt', chunks: 1, documentId: 7 });
+    const { cleaning, ...summary } = result;
+    assert.deepEqual(summary, { source: 'Phone tips', sourceKey: 'file:tips.txt', chunks: 1, documentId: 7 });
+    assert.equal(cleaning.charsBefore, 'Hang up on callers who demand gift cards.'.length); // the cleaning report comes back too
     const [row] = store.rows.values();
     assert.equal(row.document_id, 7);
     assert.equal(row.source_key, 'file:tips.txt');

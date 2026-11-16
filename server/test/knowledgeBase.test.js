@@ -8,6 +8,7 @@ import { DatasetError } from '../src/errors.js';
 import { EmbeddingError } from '../src/ingestion/embedder.js';
 import { RawDocument } from '../src/ingestion/Ingestor.js';
 import { createKnowledgeBase, ReloadError, statusOf } from '../src/ingestion/knowledgeBase.js';
+import { UnreadableSourceError } from '../src/ingestion/preprocess.js';
 import { SupabaseError } from '../src/supabase/client.js';
 
 const embed = async (texts) => texts.map(() => [1, 0]);
@@ -363,6 +364,81 @@ describe('removing and clearing', () => {
     assert.deepEqual(await kb.clearAll(), { documents: 2, chunks: 2, files: 1 });
     assert.equal(chunks.rows.size, 0);
     assert.deepEqual(await kb.reloadAll(), []);
+  });
+});
+
+describe('cleaning (story 7)', () => {
+  const BOT_CHECK = 'Checking your browser before accessing example.org. This process is automatic.';
+
+  it('reports what cleaning changed when a document is added, replaced or reloaded', async () => {
+    const { kb } = knowledgeBase();
+    const added = await kb.addFile(textFile('Hang up if a caller asks you to pay\nwith gift cards.', 'pay.txt'));
+    assert.equal(added.cleaning.linesJoined, 1);
+    assert.equal(added.cleaning.charsBefore, 'Hang up if a caller asks you to pay\nwith gift cards.'.length);
+    await tick();
+    assert.ok((await kb.reload(added.document.id)).cleaning);
+    const replaced = await kb.replaceFile(added.document.id, {
+      buffer: Buffer.from('¡ Never pay with gift cards'), fileName: 'pay2.txt', revision: (await kb.get(added.document.id)).revision,
+    });
+    assert.equal(replaced.cleaning.bullets, 1);
+    assert.ok((await kb.addUrl({ url: 'https://example.org/a' })).cleaning);
+  });
+
+  it('previews a file without adding, embedding or storing anything', async () => {
+    let embedded = false;
+    const { kb, catalog, chunks } = knowledgeBase({ embed: async (texts) => { embedded = true; return texts.map(() => [1]); } });
+    const preview = await kb.preview({ file: { buffer: Buffer.from('Hang up if a caller asks you to pay\nwith gift cards.'), fileName: 'pay.txt' } });
+
+    assert.equal(preview.kind, 'text');
+    assert.equal(preview.before, 'Hang up if a caller asks you to pay\nwith gift cards.');
+    assert.equal(preview.after, 'Hang up if a caller asks you to pay with gift cards.');
+    assert.equal(preview.report.linesJoined, 1);
+    assert.deepEqual(preview.passages, [{ text: 'Hang up if a caller asks you to pay with gift cards.', page: null }]);
+    assert.equal(preview.passageCount, 1);
+    assert.equal(preview.truncated, false);
+    assert.equal(embedded, false);
+    assert.equal(catalog.docs.size, 0);
+    assert.equal(chunks.rows.size, 0);
+  });
+
+  it('previews a web page, and pasted text as plain text or Markdown', async () => {
+    const { kb } = knowledgeBase();
+    assert.equal((await kb.preview({ url: 'https://example.org/a' })).kind, 'web');
+    const md = await kb.preview({ text: '# Title\nA wrapped line that goes\non here.', format: 'markdown' });
+    assert.equal(md.kind, 'markdown');
+    assert.equal(md.after, '# Title\nA wrapped line that goes on here.');
+    assert.equal((await kb.preview({ text: 'Plain text.' })).kind, 'text');
+  });
+
+  it('marks pages of a PDF in the preview text', async () => {
+    const pages = [1, 2].map((n) => ({ text: `Page ${n}: scammers often pretend to be from a bank or a government agency.`, page: n }));
+    const fakePdf = () => ({
+      sourceKey: 'file:x.pdf',
+      load: async () => pages.map((p) => new RawDocument(p.text, 'X', { sourceType: 'file_upload', sourceKey: 'file:x.pdf', fileName: 'x.pdf', page: p.page })),
+    });
+    const { kb } = knowledgeBase({ makeFileIngestor: fakePdf });
+    const preview = await kb.preview({ file: { buffer: Buffer.from('%PDF'), fileName: 'x.pdf' } });
+    assert.equal(preview.kind, 'pdf');
+    assert.match(preview.before, /^--- page 1 ---\nPage 1: scammers often pretend[^\n]*\n\n--- page 2 ---/);
+    assert.deepEqual(preview.passages.map((p) => p.page), [1, 2]);
+  });
+
+  it('cuts a very long preview and says so', async () => {
+    const { kb } = knowledgeBase();
+    // Varied sentences: identical ones would rightly be collapsed by the duplicate-passage rule.
+    const text = Array.from({ length: 2000 }, (_, i) => `Warning sign ${i}: a caller pretends to be from agency ${i} and demands payment today.`).join(' ');
+    const preview = await kb.preview({ text });
+    assert.equal(preview.truncated, true);
+    assert.equal(preview.passages.length, 100);
+    assert.ok(preview.passageCount > 100);
+    assert.equal(preview.before.length, 60_000);
+  });
+
+  it('refuses a bot-check page, both in the preview and when adding, leaving nothing behind', async () => {
+    const { kb, catalog } = knowledgeBase({ makeWebIngestor: fakeWeb('Just a moment', BOT_CHECK) });
+    await assert.rejects(kb.preview({ url: 'https://example.org/a' }), UnreadableSourceError);
+    await assert.rejects(kb.addUrl({ url: 'https://example.org/a' }), UnreadableSourceError);
+    assert.equal(catalog.docs.size, 0);
   });
 });
 

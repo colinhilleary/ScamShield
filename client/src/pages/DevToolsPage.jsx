@@ -1,4 +1,5 @@
 import DatasetManager from '../components/DatasetManager.jsx';
+import PreviewCleaning from '../components/PreviewCleaning.jsx';
 import StoryList from '../components/StoryList.jsx';
 import { useTitle } from '../useTitle.js';
 
@@ -11,6 +12,7 @@ export default function DevToolsPage() {
       {/* The story list links to the parts of this page, and to feature pages as they are built. */}
       <StoryList endpoint="/api/dev" />
       <DatasetManager />
+      <PreviewCleaning />
     </>
   );
 }
