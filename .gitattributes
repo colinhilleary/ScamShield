@@ -1,0 +1,4 @@
+# Never convert line endings inside binary files (a PDF's byte offsets must stay exact).
+*.pdf binary
+*.png binary
+*.jpg binary

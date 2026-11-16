@@ -80,7 +80,8 @@ describe('usage logs through the API', () => {
   before(async () => (t = await startTestServer()));
   after(() => t.close());
 
-  it('records every chat question, including ones that fail', async () => {
+  it('records every chat question, including ones that fail', async (ctx) => {
+    ctx.mock.method(console, 'error', () => {}); // the crash below is on purpose
     const guest = t.client();
     await guest.post('/api/chat/send', { message: 'Is this a scam?' });
     const failing = await startTestServer({ chatReply: async () => { throw new Error('boom'); } });

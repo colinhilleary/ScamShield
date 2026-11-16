@@ -6,6 +6,8 @@
 //   POST   /api/documents/url           JSON: { url, title?, category?, description?, enabled? }
 //   POST   /api/documents/reload        reload every document
 //   POST   /api/documents/clear         { confirm: "CLEAR" }: delete everything (Administrator only)
+//   POST   /api/documents/preview       multipart: file, or JSON: { url } or { text, format? }: what cleaning
+//                                       would do (story 7); nothing is added, embedded or stored
 //   GET    /api/documents/:id
 //   PATCH  /api/documents/:id           JSON: title, source_url, category, description, enabled, revision
 //   DELETE /api/documents/:id           remove the document, its file and its passages
@@ -82,6 +84,26 @@ export function documentRoutes({ knowledge }) {
       throw new BadRequest(err.message); // malformed or disallowed web address
     }
     res.status(201).json(await knowledge.addUrl({ url: url.trim(), ...settings(req.body) }));
+  }));
+
+  // Developer story 7: preview cleaning. Accepts a file (multipart), or JSON with a web address or pasted text.
+  router.post("/preview", upload.single("file"), handle(async (req, res) => {
+    if (req.file) {
+      return res.json(await knowledge.preview({ file: { buffer: req.file.buffer, fileName: req.file.originalname } }));
+    }
+    const { url, text, format } = req.body ?? {};
+    if (typeof url === "string" && url.trim()) {
+      try {
+        WebPageIngestor.normalizeUrl(url.trim());
+      } catch (err) {
+        throw new BadRequest(err.message); // malformed or disallowed web address
+      }
+      return res.json(await knowledge.preview({ url: url.trim() }));
+    }
+    if (typeof text === "string" && text.trim()) {
+      return res.json(await knowledge.preview({ text, format: format === "markdown" ? "markdown" : "text" }));
+    }
+    throw new BadRequest("Send a file, a web address, or some text to preview.");
   }));
 
   router.post("/reload", handle(async (_req, res) => {

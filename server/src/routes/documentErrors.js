@@ -5,6 +5,7 @@ import { MAX_FILE_MB } from "../../../shared/datasetLimits.js";
 import { DatasetError } from "../errors.js";
 import { EmbeddingError } from "../ingestion/embedder.js";
 import { ReloadError } from "../ingestion/knowledgeBase.js";
+import { UnreadableSourceError } from "../ingestion/preprocess.js";
 import { SupabaseError } from "../supabase/client.js";
 
 /** Something wrong with the request itself; the message is shown to the user. */
@@ -14,6 +15,8 @@ export class BadRequest extends Error {}
 export function documentErrorHandler(err, _req, res, _next) {
   if (err instanceof BadRequest || err instanceof ReloadError) return res.status(400).json({ error: err.message });
   if (err instanceof DatasetError) return res.status(err.status).json({ error: err.message });
+  // e.g. a website that answered with a bot check instead of the article (story 7)
+  if (err instanceof UnreadableSourceError) return res.status(422).json({ error: err.message });
   if (err instanceof multer.MulterError) {
     const message = err.code === "LIMIT_FILE_SIZE" ? `Files must be ${MAX_FILE_MB} MB or smaller.` : err.message;
     return res.status(400).json({ error: message });

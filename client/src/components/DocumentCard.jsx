@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { MAX_DOCUMENT_NOTES, MAX_FILE_BYTES, MAX_FILE_MB } from '../../../shared/datasetLimits.js';
 import { api, errorMessage } from '../api.js';
+import { cleaningSummary } from '../cleaning.js';
 import { plural } from './AddDocumentForm.jsx';
 import FormField from './FormField.jsx';
 
@@ -91,14 +92,16 @@ export default function DocumentCard({ document: doc, onChanged }) {
     const data = new FormData();
     data.append('file', replacement);
     data.append('revision', String(doc.revision));
-    const replaced = await run('replace', () => api.upload(`${base}/file`, data), ({ chunks }) => `Replaced the file and rebuilt ${plural(chunks, 'passage')}.`);
+    const replaced = await run('replace', () => api.upload(`${base}/file`, data),
+      ({ chunks, cleaning }) => `Replaced the file and rebuilt ${plural(chunks, 'passage')}. ${cleaningSummary(cleaning)}`);
     if (replaced) {
       setReplacement(null);
       setReplacementKey((key) => key + 1);
     }
   }
 
-  const reload = () => run('reload', () => api.post(`${base}/reload`), ({ chunks }) => `Reloaded (${plural(chunks, 'passage')}).`);
+  const reload = () => run('reload', () => api.post(`${base}/reload`),
+    ({ chunks, cleaning }) => `Reloaded (${plural(chunks, 'passage')}). ${cleaningSummary(cleaning)}`);
 
   function remove() {
     if (!window.confirm(`Remove "${doc.title}" from the dataset? The chatbot will stop using it, and its stored file and passages are deleted.`)) return;

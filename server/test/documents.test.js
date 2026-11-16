@@ -7,6 +7,7 @@ import { UPLOAD_HEADER_VALUE } from '../src/app.js';
 import { DatasetError } from '../src/errors.js';
 import { EmbeddingError } from '../src/ingestion/embedder.js';
 import { ReloadError } from '../src/ingestion/knowledgeBase.js';
+import { UnreadableSourceError } from '../src/ingestion/preprocess.js';
 import { ROLES } from '../src/roles.js';
 import { SupabaseError } from '../src/supabase/client.js';
 import { startTestServer } from './helpers.js';
@@ -42,6 +43,7 @@ function fakeKnowledge(overrides = {}) {
     remove: record('remove', (id) => ({ id, title: 'Money Smart', chunks: 3 })),
     clearAll: record('clearAll', { documents: 2, chunks: 5, files: 1 }),
     downloadFile: record('downloadFile', { bytes: Buffer.from('Stored text.'), filename: 'guide.txt' }),
+    preview: record('preview', { source: 'Notes', kind: 'text', report: { linesJoined: 1 }, before: 'a\nb', after: 'a b', truncated: false, passageCount: 1, passages: [{ text: 'a b', page: null }] }),
     ...overrides,
   };
 }
@@ -67,6 +69,7 @@ describe('documents API access', () => {
     ['PATCH', '/api/documents/1', { title: 'x', revision: 1 }],
     ['DELETE', '/api/documents/1', {}], // like the website, send a JSON body even when there is nothing to say
     ['POST', '/api/documents/clear', { confirm: 'CLEAR' }],
+    ['POST', '/api/documents/preview', { text: 'Hang up on the caller.' }],
   ];
   const send = (client, [method, path, body, headers]) => client.raw(method, path, typeof body === 'function' ? body() : body, headers);
 
@@ -333,6 +336,12 @@ describe('documents API errors', () => {
     }
   });
 
+  it('answers 422 for a page that is a bot check instead of an article', async () => {
+    const res = await failing(new UnreadableSourceError('That website showed a bot check instead of the article.'), (c) => c.post('/api/documents/url', { url: 'https://example.org/a' }));
+    assert.equal(res.status, 422);
+    assert.match(res.body.error, /bot check/);
+  });
+
   it('answers 400 for a document that cannot be reloaded', async () => {
     const res = await failing(new ReloadError("Its original file wasn't stored. Upload it again."), (c) => c.get('/api/documents/1'));
     assert.equal(res.status, 400);
@@ -372,6 +381,71 @@ describe('documents API errors', () => {
     const res = await failing(new Error('secret internal detail'), (c) => c.get('/api/documents'));
     assert.equal(res.status, 500);
     assert.doesNotMatch(res.body.error, /secret/);
+  });
+});
+
+describe('preview cleaning API (story 7)', () => {
+  let t;
+  let knowledge;
+  let dev;
+  before(async () => {
+    knowledge = fakeKnowledge();
+    t = await startTestServer({ knowledge });
+    dev = t.client();
+    await dev.loginAs(t.db, ROLES.DEVELOPER, 'preview-dev');
+  });
+  after(() => t.close());
+  const last = () => knowledge.calls.at(-1);
+
+  it('previews an uploaded file', async () => {
+    const res = await dev.post('/api/documents/preview', fileForm('guide.pdf', 'pdf bytes'), UPLOAD);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.after, 'a b');
+    const [name, args] = last();
+    assert.equal(name, 'preview');
+    assert.equal(args.file.fileName, 'guide.pdf');
+    assert.equal(args.file.buffer.toString(), 'pdf bytes');
+  });
+
+  it('previews a web page, checking the address first', async () => {
+    assert.equal((await dev.post('/api/documents/preview', { url: ' https://example.org/a ' })).status, 200);
+    assert.deepEqual(last(), ['preview', { url: 'https://example.org/a' }]);
+    for (const url of ['not a url', 'http://localhost:3000/', 'ftp://example.com/x']) {
+      assert.equal((await dev.post('/api/documents/preview', { url })).status, 400, url);
+    }
+  });
+
+  it('previews pasted text, as plain text unless Markdown is asked for', async () => {
+    await dev.post('/api/documents/preview', { text: 'Some\ntext' });
+    assert.deepEqual(last(), ['preview', { text: 'Some\ntext', format: 'text' }]);
+    await dev.post('/api/documents/preview', { text: '# Title', format: 'markdown' });
+    assert.deepEqual(last(), ['preview', { text: '# Title', format: 'markdown' }]);
+    await dev.post('/api/documents/preview', { text: 'x', format: 'html' });
+    assert.equal(last()[1].format, 'text');
+  });
+
+  it('needs something to preview, a supported file type and the upload header', async () => {
+    for (const body of [{}, { text: '   ' }, { url: '' }, { text: 5 }]) {
+      const res = await dev.post('/api/documents/preview', body);
+      assert.equal(res.status, 400, JSON.stringify(body));
+      assert.match(res.body.error, /file, a web address, or some text|Send/);
+    }
+    assert.equal((await dev.post('/api/documents/preview', fileForm('virus.exe'), UPLOAD)).status, 400);
+    assert.equal((await dev.post('/api/documents/preview', fileForm('a.txt'))).status, 415);
+  });
+});
+
+describe('preview cleaning without Supabase or the embedding model', () => {
+  it('works with the real knowledge base, since nothing is stored', async () => {
+    const server = await startTestServer(); // the real knowledge base, with no Supabase settings
+    const c = server.client();
+    await c.loginAs(server.db, ROLES.DEVELOPER);
+    const res = await c.post('/api/documents/preview', { text: 'Hang up if a caller asks you to pay\nwith gift cards.' });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.after, 'Hang up if a caller asks you to pay with gift cards.');
+    assert.equal(res.body.report.linesJoined, 1);
+    assert.equal(res.body.passageCount, 1);
+    await server.close();
   });
 });
 

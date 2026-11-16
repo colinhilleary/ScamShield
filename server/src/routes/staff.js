@@ -8,7 +8,7 @@ import { getUsageLogs } from '../usageLogs.js';
 const DEVELOPER_STORIES = [
   { number: 5, title: 'Define and update the dataset used by the RAG system', path: '/dev#dataset' },
   { number: 6, title: 'Ingest data using at least two distinct methods', path: '/dev#dataset' },
-  { number: 7, title: 'Clean and preprocess data before ingestion' },
+  { number: 7, title: 'Clean and preprocess data before ingestion', path: '/dev#preview-cleaning' },
   { number: 8, title: 'Select or construct prompts dynamically by question type' },
   { number: 9, title: 'Test response accuracy against known questions' },
 ];

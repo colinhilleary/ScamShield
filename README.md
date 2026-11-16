@@ -134,6 +134,48 @@ Embeddings are made on the server with the `all-MiniLM-L6-v2` model (384 numbers
 model is downloaded the first time it is needed (about 90 MB). When Supabase is configured the server loads it in
 the background at start-up, so the first question and the first upload don't wait for it.
 
+### Cleaning and preprocessing (Developer story 7)
+
+Before a document is chunked and embedded, `preprocessDocuments()` in `server/src/ingestion/preprocess.js`
+cleans it. Every rule comes from something we found in our real sources:
+
+| Rule | Applies to | Why |
+|---|---|---|
+| Remove running headers and footers (a short line in the top or bottom 3 lines that repeats on at least half the pages, page numbers ignored) | PDFs | "Money Smart for Older Adults Resource Guide" was glued onto 104 of 105 pages |
+| Remove lines that are only a page number | PDFs | |
+| Remove table-of-contents lines (`Investment Fraud ........ 21`) and their heading | all files | They match almost any question but answer none |
+| Turn bullet symbols (`•`, `▪`, and `¡`, Money Smart's bullet) into `- ` list items | all | 285 of them in Money Smart |
+| Rejoin lines broken mid-sentence, keeping headings, list items, paragraph ends and Markdown code blocks | files | 58% of Money Smart's lines were hard-wrapped |
+| Remove a short line repeated on the page (jump-link menus), keeping its last copy | web pages | The FTC page lists its headings twice |
+| Cut a trailing "Related Articles" / "You may also like" / "Subscribe" section | web pages | NCOA pages end with links to other articles |
+| Refuse a bot-check page ("Checking your browser…", 422 error) instead of storing it | web pages | PubMed Central sometimes sends one |
+| Normalize ligatures, odd spaces and invisible characters (NFKC) | all | |
+| Drop passages that are duplicates or too short to mean anything (under 60 characters or 8 words), always keeping at least one | all | |
+
+Chunks now overlap from the start of a sentence (or at least a word), never halfway through a word.
+
+**What it changed** on the Money Smart PDF, with the real embedding model and 10 typical questions:
+
+| | Before | After |
+|---|---|---|
+| Passages | 214 | 195 |
+| Passages carrying the running header | 104 | 0 |
+| Passages starting halfway through a word | 50 | 0 |
+| Passages under 120 characters | 14 | 2 |
+| Junk results in the top 5 (contents page, fragments) | 14 of 50 | 0 of 50 |
+| Average similarity of the best result | 0.655 | 0.684 |
+
+**Seeing it work:**
+
+- Adding, replacing or reloading a document shows what cleaning did ("Cleaning removed 104 repeated headers and
+  24 table-of-contents lines, rejoined 1,434 broken lines…"). The API returns the counts as `cleaning`.
+- **Preview cleaning** on `/dev` takes a file, a website link or pasted text and shows each rule's count with
+  examples, the text before and after, and the passages the chatbot would search. Nothing is saved, and it works
+  without Supabase. Sample files to try are in `server/docs/samples/`.
+
+Limitations: an ad placed *before* a "Related Articles" heading is not removed, and a word hyphenated across a
+line break is always re-joined ("decision-" + "making" becomes "decisionmaking").
+
 ### Chat retrieval
 
 When someone asks a question, the server embeds it with the same model used for ingestion, asks the dataset for
@@ -155,8 +197,7 @@ Retrieval never breaks the chat: in the last two cases the user still gets a gen
 
 - The retrieval similarity cutoff (`MIN_SIMILARITY`) is an untuned starting value. Check it against real
   questions once the dataset has data.
-- Cleaning and chunking (`clean()` and `chunk()` in `server/src/ingestion/pipeline.js`) are basic: see
-  Developer story 7.
+- Documents added before story 7 keep their old passages until they are reloaded (**Reload all** on `/dashboard`).
 
 ## User roles
 
@@ -246,6 +287,7 @@ sign-up validation returns `{ "errors": { "field": ["message"] } }`.
 | `GET /api/documents/:id/file` | Developer, Administrator | Download the stored original |
 | `POST /api/documents/:id/reload`, `POST /api/documents/reload` | Developer, Administrator | Reload one document, or all of them |
 | `POST /api/documents/clear` `{confirm: "CLEAR"}` | Administrator | Delete every document, passage and stored file |
+| `POST /api/documents/preview` (multipart `file`, or `{url}`, or `{text, format?: "markdown"}`) | Developer, Administrator | Show what cleaning does, without saving anything |
 | `GET /api/dashboard` | Administrator | Admin stories |
 
 Sessions use an httpOnly cookie holding a random id, stored in the `sessions` table. State-changing requests
