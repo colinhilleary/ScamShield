@@ -18,6 +18,27 @@ const GENERAL_ANSWER_REASONS = {
   unavailable: 'Dataset search is temporarily unavailable',
 };
 
+// How many earlier exchanges (question + answer) are sent with each question, so follow-ups like
+// "what should I do next?" make sense. Must not exceed MAX_HISTORY_TURNS on the server.
+const HISTORY_EXCHANGES = 10;
+const HISTORY_TEXT_LENGTH = 4000; // longer turns are cut, so the request stays under the server's size limit
+
+/** Earlier exchanges that got a real answer, oldest first, as { role: 'user' | 'model', text } turns. */
+function conversationHistory(messages) {
+  const turns = [];
+  for (let i = 1; i < messages.length; i++) {
+    const question = messages[i - 1];
+    const answer = messages[i];
+    if (question.who === 'user' && answer.who === 'bot' && answer.ok) {
+      turns.push(
+        { role: 'user', text: question.text.slice(0, HISTORY_TEXT_LENGTH) },
+        { role: 'model', text: answer.text.slice(0, HISTORY_TEXT_LENGTH) },
+      );
+    }
+  }
+  return turns.slice(-HISTORY_EXCHANGES * 2);
+}
+
 export default function ChatPage() {
   useTitle('Ask a Question');
   const [messages, setMessages] = useState([{ id: 0, who: 'bot', text: GREETING }]);
@@ -36,6 +57,7 @@ export default function ChatPage() {
     const question = text.trim();
     if (!question || sending) return;
 
+    const history = conversationHistory(messages);
     const userId = nextId.current++;
     const replyId = nextId.current++;
     setMessages((all) => [
@@ -49,8 +71,10 @@ export default function ChatPage() {
     let sources = [];
     let answerType;
     let retrievalStatus;
+    let ok = false;
     try {
-      const data = await api.post('/api/chat/send', { message: question });
+      const data = await api.post('/api/chat/send', { message: question, history });
+      ok = true;
       reply = data.reply;
       sources = data.sources || [];
       answerType = data.answerType;
@@ -58,7 +82,7 @@ export default function ChatPage() {
     } catch (error) {
       reply = errorMessage(error);
     }
-    setMessages((all) => all.map((m) => (m.id === replyId ? { ...m, text: reply, sources, answerType, retrievalStatus } : m)));
+    setMessages((all) => all.map((m) => (m.id === replyId ? { ...m, text: reply, ok, sources, answerType, retrievalStatus } : m)));
     setSending(false);
     inputRef.current?.focus();
   }

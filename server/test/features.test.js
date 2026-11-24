@@ -140,3 +140,55 @@ describe('demo users', () => {
     await t.close();
   });
 });
+
+describe('chat keeps the conversation context', () => {
+  let t;
+  let replyHistory;
+  let searchedFor;
+  before(async () => {
+    t = await startTestServer({
+      chatRetrieve: async (query) => {
+        searchedFor = query;
+        return { status: 'connected', passages: [] };
+      },
+      chatReply: async (_message, { history }) => {
+        replyHistory = history;
+        return 'Follow-up answer.';
+      },
+    });
+  });
+  after(() => t.close());
+
+  it('passes earlier turns to the reply and searches with the previous question', async () => {
+    const history = [
+      { role: 'user', text: 'Someone called saying they are from the IRS.' },
+      { role: 'model', text: 'That is very likely a scam.' },
+    ];
+    const res = await t.client().post('/api/chat/send', { message: 'What should I do now?', history });
+    assert.equal(res.status, 200);
+    assert.deepEqual(replyHistory, history);
+    assert.equal(searchedFor, 'Someone called saying they are from the IRS.\nWhat should I do now?');
+  });
+
+  it('searches with the message alone when there is no history', async () => {
+    await t.client().post('/api/chat/send', { message: 'Hello' });
+    assert.equal(searchedFor, 'Hello');
+    assert.deepEqual(replyHistory, []);
+  });
+
+  it('keeps only the most recent turns and cuts long ones', async () => {
+    const history = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? 'model' : 'user', text: `turn ${i}` }));
+    history[29].text = 'x'.repeat(5000);
+    await t.client().post('/api/chat/send', { message: 'Next', history });
+    assert.equal(replyHistory.length, 20);
+    assert.equal(replyHistory[0].text, 'turn 10');
+    assert.equal(replyHistory[19].text.length, 4000);
+  });
+
+  it('rejects malformed history', async () => {
+    const c = t.client();
+    for (const history of ['nope', [{ role: 'system', text: 'hi' }], [{ role: 'user' }], [null]]) {
+      assert.equal((await c.post('/api/chat/send', { message: 'Hi', history })).status, 400);
+    }
+  });
+});

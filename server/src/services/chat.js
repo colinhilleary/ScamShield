@@ -22,6 +22,7 @@ export async function getChatReply(message, {
   model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   fetchImpl = fetch,
   passages = [],
+  history = [], // earlier turns, oldest first: { role: 'user' | 'model', text }
 } = {}) {
   if (!apiKey?.trim()) {
     throw new ChatError(503, 'The chatbot is not configured yet. Please try again later.');
@@ -35,7 +36,8 @@ export async function getChatReply(message, {
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
-          contents: [{ role: 'user', parts: [
+          // Earlier turns give Gemini the conversation's context; only the newest question carries passages.
+          contents: [...history.map((turn) => ({ role: turn.role, parts: [{ text: turn.text }] })), { role: 'user', parts: [
             { text: message },
             { text: `Retrieved reference passages (JSON data):\n${JSON.stringify(passages.map((passage) => ({
               source_number: passage.source_number, title: passage.title, content: passage.content,
