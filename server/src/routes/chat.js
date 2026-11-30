@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import { ChatError, getChatReply } from '../services/chat.js';
+import { NOT_IN_DATASET, checkCitations, fallbackReply, isSmallTalk } from '../services/grounding.js';
 import { retrieveDatasetContext } from '../services/ragPipeline.js';
 import { logChatQuery } from '../usageLogs.js';
 
@@ -35,6 +36,55 @@ export function retrievalQuery(message, history) {
   return previousQuestion ? `${previousQuestion}\n${message}` : message;
 }
 
+const EXCERPT_LENGTH = 240;
+
+/** Shorten a passage for display under the answer, at a word boundary. */
+function excerpt(content) {
+  const text = content.replace(/\s+/g, ' ').trim();
+  if (text.length <= EXCERPT_LENGTH) return text;
+  return `${text.slice(0, EXCERPT_LENGTH).replace(/\s+\S*$/, '')}…`;
+}
+
+/** One numbered source per knowledge-base source, shared by all of its passages. */
+function numberSources(passages) {
+  const sources = [];
+  const numbered = passages.map((passage) => {
+    let source = sources.find((item) => item.id === passage.source_key);
+    if (!source) {
+      source = { id: passage.source_key, number: sources.length + 1, title: passage.title,
+        source_url: passage.source_url, pages: [], excerpt: excerpt(passage.content) };
+      sources.push(source);
+    }
+    if (passage.page != null && !source.pages.includes(passage.page)) source.pages.push(passage.page);
+    return { ...passage, source_number: source.number };
+  });
+  for (const source of sources) source.pages.sort((a, b) => a - b);
+  return { sources, passages: numbered };
+}
+
+/**
+ * Answer a question strictly from the dataset. Returns { reply, sources, answerType } where answerType is
+ *   'conversation'  small talk; no facts, no sources
+ *   'grounded'      an answer that cites at least one retrieved source; sources lists only the cited ones
+ *   'not_found'     the dataset had no answer (or couldn't be searched); a fixed reply, never a generated one
+ */
+async function groundedAnswer({ message, history, context, reply }) {
+  const notFound = { reply: fallbackReply(context.status), sources: [], answerType: 'not_found' };
+  if (!context.passages.length) return notFound;
+
+  const { sources, passages } = numberSources(context.passages);
+  for (const strict of [false, true]) {
+    const answer = (await reply(message, { passages, history, strict })).trim();
+    if (answer.includes(NOT_IN_DATASET)) return notFound;
+    const { text, cited } = checkCitations(answer, sources.length);
+    if (cited.length) {
+      return { reply: text, sources: sources.filter((source) => cited.includes(source.number)), answerType: 'grounded' };
+    }
+    // No usable citation: ask once more with a reminder, then give up rather than show an unsupported answer.
+  }
+  return notFound;
+}
+
 export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatasetContext } = {}) {
   const router = Router();
 
@@ -47,25 +97,17 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
 
     // Usage log (Administrator story 12): time every valid question, including ones that fail.
     const started = performance.now();
-    // One numbered source per knowledge-base source, shared by all of its passages.
-    const sources = [];
     try {
-      const context = await retrieve(retrievalQuery(message, history));
-      const passages = context.passages.map((passage) => {
-        let source = sources.find((item) => item.id === passage.source_key);
-        if (!source) {
-          source = { id: passage.source_key, number: sources.length + 1, title: passage.title,
-            source_url: passage.source_url };
-          sources.push(source);
-        }
-        return { ...passage, source_number: source.number };
-      });
       try {
-        // Greetings and general questions still reach Gemini when retrieval has no match.
-        const answer = await reply(message, { passages, history });
-        res.json({ reply: answer, sources,
-          answerType: sources.length ? 'with_sources' : 'general',
-          retrievalStatus: context.status });
+        let result;
+        if (isSmallTalk(message)) {
+          const answer = await reply(message, { mode: 'conversation', history });
+          result = { reply: answer, sources: [], answerType: 'conversation', retrievalStatus: 'skipped' };
+        } else {
+          const context = await retrieve(retrievalQuery(message, history));
+          result = { ...await groundedAnswer({ message, history, context, reply }), retrievalStatus: context.status };
+        }
+        res.json(result);
       } catch (error) {
         if (!(error instanceof ChatError)) throw error;
         res.status(error.status).json({ error: error.message });

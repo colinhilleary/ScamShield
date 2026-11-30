@@ -197,7 +197,10 @@ input[type="file"] { max-width: 100%; font: inherit; }
 .inline-form { margin-top: 14px; padding-top: 14px; border-top: 2px solid var(--border); }
 .inline-form label { display: block; font-weight: 700; margin-bottom: 6px; }
 .chat-sources { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; font-size: 0.9rem; white-space: normal; }
-.chat-sources ul { padding-left: 22px; margin: 6px 0 0; }
+.chat-sources ol { padding-left: 26px; margin: 6px 0 0; }
+.chat-sources li + li { margin-top: 8px; }
+.source-excerpt { margin: 4px 0 0; padding-left: 10px; border-left: 3px solid var(--border); color: var(--muted); font-style: italic; }
+.answer-grounded { color: var(--good); }
 .chat-sources a, .document-list a { color: var(--accent-text); }
 button:disabled { cursor: wait; opacity: 0.65; }
 

@@ -11,12 +11,17 @@ const SUGGESTIONS = [
 
 const GREETING = "Hello! I'm here to help you stay safe from scams. What would you like to know?";
 
-// Why an answer is general guidance, by the server's retrievalStatus (see server/src/services/ragPipeline.js).
-// 'connected' means the search ran but nothing matched well enough.
-const GENERAL_ANSWER_REASONS = {
-  not_configured: 'Dataset retrieval is not connected',
-  unavailable: 'Dataset search is temporarily unavailable',
+// The label above each answer, by the server's answerType (see server/src/routes/chat.js).
+// Small talk ('conversation') gets no label.
+const ANSWER_LABELS = {
+  grounded: "From ScamShield's reference material. Check the sources below.",
+  not_found: 'Not answered: nothing in the reference material covers this',
 };
+
+function sourcePages(pages) {
+  if (!pages?.length) return '';
+  return pages.length === 1 ? `, page ${pages[0]}` : `, pages ${pages.join(', ')}`;
+}
 
 // How many earlier exchanges (question + answer) are sent with each question, so follow-ups like
 // "what should I do next?" make sense. Must not exceed MAX_HISTORY_TURNS on the server.
@@ -112,16 +117,25 @@ export default function ChatPage() {
       <div ref={windowRef} className="chat-window" role="log" aria-live="polite" aria-label="Conversation">
         {messages.map((m) => (
           <div key={m.id} className={`msg msg-${m.who}`}>
-            {m.answerType === 'general' && <p className="answer-label">General guidance · {GENERAL_ANSWER_REASONS[m.retrievalStatus] ?? 'No matching dataset source'}</p>}
+            {ANSWER_LABELS[m.answerType] && (
+              <p className={`answer-label answer-${m.answerType}`}>
+                {m.answerType === 'not_found' && m.retrievalStatus !== 'connected'
+                  ? 'Not answered: the reference material could not be searched'
+                  : ANSWER_LABELS[m.answerType]}
+              </p>
+            )}
             {m.text}
             {m.sources?.length > 0 && (
               <div className="chat-sources">
-                <strong>Retrieved sources</strong>
-                <ul>{m.sources.map((source) => (
-                  <li key={source.id}>[{source.number}] {source.source_url
-                    ? <a href={source.source_url} target="_blank" rel="noopener noreferrer">{source.title}</a>
-                    : source.title} (revision {source.revision})</li>
-                ))}</ul>
+                <strong>Sources used in this answer</strong>
+                <ol>{m.sources.map((source) => (
+                  <li key={source.id} value={source.number}>
+                    {source.source_url
+                      ? <a href={source.source_url} target="_blank" rel="noopener noreferrer">{source.title}</a>
+                      : source.title}{sourcePages(source.pages)}
+                    {source.excerpt && <blockquote className="source-excerpt">{source.excerpt}</blockquote>}
+                  </li>
+                ))}</ol>
               </div>
             )}
           </div>
