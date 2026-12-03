@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { api, errorMessage } from '../api.js';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { plural } from './AddDocumentForm.jsx';
+import { formatDate, plural } from '../format.js';
+import { useApiGet } from '../hooks.js';
 
 const SOURCE_TYPES = { file: 'File', url: 'Web page' };
 const STATUS_LABELS = { processed: 'Processed', failed: 'Failed', unprocessed: 'Not processed' };
@@ -16,25 +17,12 @@ const CLEAR_CONFIRMATION = 'CLEAR'; // must match server/src/routes/documents.js
 export default function KnowledgeBasePanel() {
   const { user } = useAuth();
   const canClear = user?.role === 'administrator';
-  const [documents, setDocuments] = useState(null);
-  const [loadError, setLoadError] = useState('');
+  const { data, error: loadError, reload } = useApiGet('/api/documents');
+  const documents = data?.documents;
   const [busy, setBusy] = useState(null); // what's running: 'all', 'clear' or a document id
   const [status, setStatus] = useState(null); // { kind: 'right' | 'wrong', text, details? }
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [confirmText, setConfirmText] = useState('');
-
-  const load = useCallback(async () => {
-    setLoadError('');
-    try {
-      setDocuments((await api.get('/api/documents')).documents);
-    } catch (e) {
-      setLoadError(errorMessage(e));
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   async function run(what, action) {
     setBusy(what);
@@ -45,7 +33,7 @@ export default function KnowledgeBasePanel() {
       setStatus({ kind: 'wrong', text: errorMessage(e) });
     } finally {
       setBusy(null);
-      load();
+      reload();
     }
   }
 
@@ -76,12 +64,16 @@ export default function KnowledgeBasePanel() {
     });
   };
 
+  function cancelClear() {
+    setConfirmingClear(false);
+    setConfirmText('');
+  }
+
   function clear(event) {
     event.preventDefault();
     run('clear', async () => {
       const { documents: removed, chunks, files } = await api.post('/api/documents/clear', { confirm: confirmText });
-      setConfirmingClear(false);
-      setConfirmText('');
+      cancelClear();
       return { kind: 'right', text: `Cleared the dataset: ${plural(removed, 'document')}, ${plural(chunks, 'passage')} and ${plural(files, 'stored file')} deleted.` };
     });
   }
@@ -132,7 +124,7 @@ export default function KnowledgeBasePanel() {
             <button type="submit" className="btn btn-danger btn-small" disabled={confirmText !== CLEAR_CONFIRMATION || busy !== null}>
               {busy === 'clear' ? 'Clearing…' : 'Clear the dataset'}
             </button>
-            <button type="button" className="btn btn-secondary btn-small" onClick={() => { setConfirmingClear(false); setConfirmText(''); }}>
+            <button type="button" className="btn btn-secondary btn-small" onClick={cancelClear}>
               Cancel
             </button>
           </div>
@@ -168,13 +160,13 @@ export default function KnowledgeBasePanel() {
               {documents.map((d) => (
                 <tr key={d.id}>
                   <td>
-                    {d.source_type === 'url' && d.source_url ? <a href={d.source_url} target="_blank" rel="noreferrer">{d.title}</a> : d.title}
+                    {d.source_type === 'url' && d.source_url ? <a href={d.source_url} target="_blank" rel="noopener noreferrer">{d.title}</a> : d.title}
                     {!d.enabled && <div className="help">Switched off: the chatbot is not using it</div>}
                   </td>
                   <td>{SOURCE_TYPES[d.source_type] ?? d.source_type}</td>
                   <td>
                     {STATUS_LABELS[d.status] ?? d.status}
-                    {d.processed_at && <div className="help">{new Date(d.processed_at).toLocaleString()}</div>}
+                    {d.processed_at && <div className="help">{formatDate(d.processed_at)}</div>}
                     {d.process_error && <div className="help">{d.process_error}</div>}
                   </td>
                   <td className="num">{d.chunk_count}</td>

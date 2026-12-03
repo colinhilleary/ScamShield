@@ -53,8 +53,8 @@ export default function SignupPage() {
       <div>
         <form className="card auth-card" onSubmit={handleSubmit}>
           {error && <div className="feedback feedback-wrong" role="alert">{error}</div>}
-          <FormField id="username" label="Username" autoComplete="username" maxLength={150} required {...bind('username')} />
-          <FormField id="email" label="Email address (optional)" type="email" autoComplete="email" {...bind('email')} />
+          <FormField id="username" label="Username" autoComplete="username" spellCheck={false} autoCapitalize="none" maxLength={150} required {...bind('username')} />
+          <FormField id="email" label="Email address (optional)" type="email" autoComplete="email" spellCheck={false} {...bind('email')} />
           <FormField
             id="password"
             label="Password"

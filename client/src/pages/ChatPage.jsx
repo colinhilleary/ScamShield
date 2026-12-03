@@ -122,24 +122,14 @@ export default function ChatPage() {
     ]);
     setSending(true);
 
-    let reply;
-    let sources = [];
-    let answerType;
-    let retrievalStatus;
-    let failed = false;
+    let answer;
     try {
-      const data = await api.post('/api/chat/send', { message: question, history });
-      reply = data.reply;
-      sources = data.sources || [];
-      answerType = data.answerType;
-      retrievalStatus = data.retrievalStatus;
+      const { reply, sources = [], answerType, retrievalStatus } = await api.post('/api/chat/send', { message: question, history });
+      answer = { text: reply, sources, answerType, retrievalStatus };
     } catch (error) {
-      reply = errorMessage(error);
-      failed = true;
+      answer = { text: errorMessage(error), failed: true };
     }
-    setMessages((all) => all.map((m) => (m.id === replyId
-      ? { ...m, text: reply, sources, answerType, retrievalStatus, pending: false, failed }
-      : m)));
+    setMessages((all) => all.map((m) => (m.id === replyId ? { ...m, ...answer, pending: false } : m)));
     setSending(false);
     inputRef.current?.focus();
   }

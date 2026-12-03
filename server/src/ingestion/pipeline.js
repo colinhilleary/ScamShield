@@ -60,11 +60,11 @@ function makeId(doc, chunkIndex) {
  *   documents: import("./Ingestor.js").RawDocument[], rows: object[], report: object, ingestedAt: string }>}
  *   `loaded` is the text as read, `documents` the cleaned text, `rows` the passages (no embeddings yet)
  */
+const NO_TEXT = "No text could be extracted from this source";
+
 export async function prepare(ingestor) {
   const loaded = await ingestor.load();
-  if (loaded.length === 0) {
-    throw new Error("No text could be extracted from this source");
-  }
+  if (loaded.length === 0) throw new Error(NO_TEXT);
   const { documents, report } = preprocessDocuments(loaded);
 
   const pieces = [];
@@ -72,9 +72,7 @@ export async function prepare(ingestor) {
     for (const content of chunk(clean(doc.text))) pieces.push({ doc, content });
   }
   const passages = selectPassages(pieces, report);
-  if (passages.length === 0) {
-    throw new Error("No text could be extracted from this source");
-  }
+  if (passages.length === 0) throw new Error(NO_TEXT);
 
   // Number the kept passages of each page in order, so the ids stay stable from one ingestion to the next.
   const ingestedAt = new Date().toISOString();

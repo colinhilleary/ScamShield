@@ -48,6 +48,8 @@ export default function LoginPage() {
             id="username"
             label="Username"
             autoComplete="username"
+          spellCheck={false}
+          autoCapitalize="none"
             required
             value={username}
             onChange={(e) => setUsername(e.target.value)}

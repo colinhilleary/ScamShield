@@ -1,37 +1,29 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { api, errorMessage } from '../api.js';
+import { useApiGet } from '../hooks.js';
 import { useTitle } from '../useTitle.js';
 
 export default function QuizPage() {
-  const [questions, setQuestions] = useState(null);
+  const { data, error: loadError } = useApiGet('/api/quiz/questions');
+  const questions = data?.questions;
   const [answers, setAnswers] = useState({});
   const [results, setResults] = useState(null);
-  const [error, setError] = useState('');
+  const [submitError, setSubmitError] = useState('');
   const [pending, setPending] = useState(false);
+  const error = submitError || loadError;
 
   useTitle(results ? 'Quiz Results' : 'Scam Quiz');
 
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .get('/api/quiz/questions')
-      .then((data) => !cancelled && setQuestions(data.questions))
-      .catch((e) => !cancelled && setError(errorMessage(e)));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   async function handleSubmit(event) {
     event.preventDefault();
-    setError('');
+    setSubmitError('');
     setPending(true);
     try {
       setResults(await api.post('/api/quiz/submit', { answers }));
       window.scrollTo(0, 0);
     } catch (e) {
-      setError(errorMessage(e));
+      setSubmitError(errorMessage(e));
     } finally {
       setPending(false);
     }
@@ -52,7 +44,7 @@ export default function QuizPage() {
         : 'Scams are designed to look real, so this is normal. The explanations below show what to look for.';
     return (
       <>
-        <h1>Your results</h1>
+        <h1>Your Results</h1>
         <div className="score-block">
           <p className="score">{results.score}<small> / {results.total}</small></p>
           <p className="score-message">{message}</p>

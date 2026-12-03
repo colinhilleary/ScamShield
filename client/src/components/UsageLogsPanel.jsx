@@ -1,24 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
-import { api, errorMessage } from '../api.js';
+import { formatDate } from '../format.js';
+import { useApiGet } from '../hooks.js';
 
 /** Administrator story 12: how the chatbot is being used (queries, timestamps, response times). */
 export default function UsageLogsPanel() {
   const [days, setDays] = useState(7);
-  const [logs, setLogs] = useState(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    setError('');
-    api
-      .get(`/api/dashboard/logs?days=${days}`)
-      .then((data) => !cancelled && setLogs(data))
-      .catch((e) => !cancelled && setError(errorMessage(e)));
-    return () => {
-      cancelled = true;
-    };
-  }, [days]);
+  const { data: logs, error } = useApiGet(`/api/dashboard/logs?days=${days}`);
 
   const summary = logs?.summary;
 
@@ -69,7 +57,7 @@ export default function UsageLogsPanel() {
                 <tbody>
                   {logs.recent.map((row) => (
                     <tr key={row.id}>
-                      <td>{new Date(row.createdAt).toLocaleString()}</td>
+                      <td>{formatDate(row.createdAt)}</td>
                       <td>{row.userId ?? 'Guest'}</td>
                       <td className="num">{row.responseMs} ms</td>
                     </tr>

@@ -24,6 +24,21 @@ function parseHistory(raw) {
   });
 }
 
+/** Give each knowledge-base source one number, shared by all of its passages, for the [n] citations. */
+function numberSources(retrieved) {
+  const sources = [];
+  const passages = retrieved.map((passage) => {
+    let source = sources.find((item) => item.id === passage.source_key);
+    if (!source) {
+      source = { id: passage.source_key, number: sources.length + 1, title: passage.title,
+        source_url: passage.source_url, document_id: passage.document_id };
+      sources.push(source);
+    }
+    return { ...passage, source_number: source.number };
+  });
+  return { passages, sources };
+}
+
 export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatasetContext } = {}) {
   const router = Router();
 
@@ -44,34 +59,19 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
 
     // Usage log (Administrator story 12): time every valid question, including ones that fail.
     const started = performance.now();
-    // One numbered source per knowledge-base source, shared by all of its passages.
-    const sources = [];
     try {
       const context = await retrieve(retrievalQuery);
-      const passages = context.passages.map((passage) => {
-        let source = sources.find((item) => item.id === passage.source_key);
-        if (!source) {
-          source = { id: passage.source_key, number: sources.length + 1, title: passage.title,
-            source_url: passage.source_url, document_id: passage.document_id };
-          sources.push(source);
-        }
-        return { ...passage, source_number: source.number };
-      });
-      try {
-        // Greetings and general questions still reach Gemini when retrieval has no match.
-        const answer = await reply(message, { passages, history });
-        res.json({ reply: answer, sources,
-          answerType: sources.length ? 'with_sources' : 'general',
-          retrievalStatus: context.status });
-      } catch (error) {
-        if (!(error instanceof ChatError)) throw error;
-        res.status(error.status).json({ error: error.message });
-      }
+      const { passages, sources } = numberSources(context.passages);
+      // Greetings and general questions still reach Gemini when retrieval has no match.
+      const answer = await reply(message, { passages, history });
+      res.json({ reply: answer, sources,
+        answerType: sources.length ? 'with_sources' : 'general',
+        retrievalStatus: context.status });
+    } catch (error) {
+      if (!(error instanceof ChatError)) throw error;
+      res.status(error.status).json({ error: error.message });
     } finally {
-      logChatQuery(db, {
-        userId: req.user?.id ?? null,
-        responseMs: performance.now() - started,
-      });
+      logChatQuery(db, { userId: req.user?.id ?? null, responseMs: performance.now() - started });
     }
   });
 
