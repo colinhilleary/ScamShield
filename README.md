@@ -192,6 +192,14 @@ The chat response includes `sources`, `answerType` (`with_sources` or `general`)
 
 Retrieval never breaks the chat: in the last two cases the user still gets a general answer.
 
+**Conversation memory.** The chat page sends the earlier questions and answers with each new question (the last
+10, not the greeting or failed replies), and Gemini sees them as the conversation so far. The dataset is searched
+with the previous question plus the new one, so a follow-up like "What should I do next?" still finds the right
+passages. Nothing is stored on the server: refreshing the page starts a new conversation.
+
+**Citations.** Each source under an answer is a link: a web page opens in a new tab, and a file is downloaded
+from `/api/sources/:id/file` (no login needed, only for documents that are switched on).
+
 ### Known limitations
 
 - The retrieval similarity cutoff (`MIN_SIMILARITY`) is an untuned starting value. Check it against real
@@ -274,7 +282,8 @@ sign-up validation returns `{ "errors": { "field": ["message"] } }`.
 |---|---|---|
 | `GET /api/auth/me` | anyone | Current user or `null` |
 | `POST /api/auth/signup`, `/login`, `/logout` | anyone | Accounts (sign-up always makes an End User) |
-| `POST /api/chat/send` `{message}` | anyone | Chatbot reply, plus `sources`, `answerType` and `retrievalStatus` |
+| `POST /api/chat/send` `{message, history?}` | anyone | Chatbot reply, plus `sources`, `answerType` and `retrievalStatus`. `history` is the earlier conversation, oldest first: `[{role: "user" \| "assistant", text}]` (the server keeps the last 10, each trimmed to 4,000 characters) |
+| `GET /api/sources/:id/file` | anyone | Download the original file of a cited document (only while it is switched on) |
 | `POST /api/scan` `{text}` | anyone | Scam-likelihood result |
 | `GET /api/quiz/questions`, `POST /api/quiz/submit` `{answers}` | anyone | Quiz (answers aren't sent until you submit) |
 | `GET /api/dev` | Developer | Developer stories |

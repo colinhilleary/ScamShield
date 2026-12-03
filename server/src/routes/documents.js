@@ -40,7 +40,25 @@ const upload = multer({
 });
 
 // Wrap an async handler so errors reach the error handler
-const handle = (fn) => (req, res, next) => fn(req, res).catch(next);
+export const handle = (fn) => (req, res, next) => fn(req, res).catch(next);
+
+/** Reads a positive whole-number :id into req.documentId, or answers 400. */
+export function parseDocumentId(req, _res, next, id) {
+  if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return next(new BadRequest("Invalid document ID."));
+  req.documentId = Number(id);
+  next();
+}
+
+/** Send a document's stored original ({ bytes, filename } from knowledge.downloadFile) as a download. */
+export function sendStoredFile(res, stored) {
+  const ext = path.extname(stored.filename).toLowerCase();
+  res.set({
+    "Content-Type": CONTENT_TYPES[ext] ?? "application/octet-stream",
+    "Cache-Control": "private, no-store",
+    "Content-Disposition": `attachment; filename="document${ext}"; filename*=UTF-8''${encodeURIComponent(stored.filename)}`,
+  });
+  res.send(stored.bytes);
+}
 
 const text = (value) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
 // Multipart forms send "true"/"false" strings; JSON sends real booleans.
@@ -61,11 +79,7 @@ export function documentRoutes({ knowledge }) {
   const router = express.Router();
   router.use(requireRole(ROLES.DEVELOPER, ROLES.ADMINISTRATOR)); // before any upload is buffered
 
-  router.param("id", (req, _res, next, id) => {
-    if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return next(new BadRequest("Invalid document ID."));
-    req.documentId = Number(id);
-    next();
-  });
+  router.param("id", parseDocumentId);
 
   router.get("/", handle(async (_req, res) => {
     res.json({ documents: await knowledge.list() });
@@ -142,13 +156,7 @@ export function documentRoutes({ knowledge }) {
   router.get("/:id/file", handle(async (req, res) => {
     const stored = await knowledge.downloadFile(req.documentId);
     if (!stored) return res.status(404).json({ error: "No file has been stored for this document." });
-    const ext = path.extname(stored.filename).toLowerCase();
-    res.set({
-      "Content-Type": CONTENT_TYPES[ext] ?? "application/octet-stream",
-      "Cache-Control": "private, no-store",
-      "Content-Disposition": `attachment; filename="document${ext}"; filename*=UTF-8''${encodeURIComponent(stored.filename)}`,
-    });
-    res.send(stored.bytes);
+    sendStoredFile(res, stored);
   }));
 
   router.use(documentErrorHandler);

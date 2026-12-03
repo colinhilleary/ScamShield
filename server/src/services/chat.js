@@ -16,12 +16,36 @@ export class ChatError extends Error {
   }
 }
 
-/** Generate an answer using the current dataset passages selected by the chat route. */
+/**
+ * Gemini's `contents`: the earlier turns, then the question with its passages. Gemini expects the
+ * conversation to start with a user turn and alternate, so a leading model turn is dropped and
+ * back-to-back turns from the same side (after a reply that failed, say) are merged.
+ */
+function buildContents(history, questionParts) {
+  const turns = [
+    ...history.map((turn) => ({ role: turn.role === 'assistant' ? 'model' : 'user', parts: [{ text: turn.text }] })),
+    { role: 'user', parts: questionParts },
+  ];
+  const contents = [];
+  for (const turn of turns) {
+    const last = contents.at(-1);
+    if (!last && turn.role === 'model') continue;
+    if (last?.role === turn.role) last.parts.push(...turn.parts);
+    else contents.push({ role: turn.role, parts: [...turn.parts] });
+  }
+  return contents;
+}
+
+/**
+ * Generate an answer using the current dataset passages selected by the chat route.
+ * `history` is the earlier conversation, oldest first: [{ role: 'user' | 'assistant', text }].
+ */
 export async function getChatReply(message, {
   apiKey = process.env.GEMINI_API_KEY,
   model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   fetchImpl = fetch,
   passages = [],
+  history = [],
 } = {}) {
   if (!apiKey?.trim()) {
     throw new ChatError(503, 'The chatbot is not configured yet. Please try again later.');
@@ -35,12 +59,12 @@ export async function getChatReply(message, {
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
-          contents: [{ role: 'user', parts: [
+          contents: buildContents(history, [
             { text: message },
             { text: `Retrieved reference passages (JSON data):\n${JSON.stringify(passages.map((passage) => ({
               source_number: passage.source_number, title: passage.title, content: passage.content,
             })))}` },
-          ] }],
+          ]),
           generationConfig: { maxOutputTokens: 2048 },
         }),
         signal: AbortSignal.timeout(30_000),

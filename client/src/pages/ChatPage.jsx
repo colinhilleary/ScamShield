@@ -18,6 +18,30 @@ const GENERAL_ANSWER_REASONS = {
   unavailable: 'Dataset search is temporarily unavailable',
 };
 
+// The server keeps only this much of the conversation (MAX_HISTORY_* in server/src/routes/chat.js), so don't send
+// more: a long chat would otherwise outgrow the request size limit.
+const HISTORY_MESSAGES = 10;
+const HISTORY_TEXT_LENGTH = 4000;
+
+/** The earlier conversation the server gives Gemini: real questions and answers, not the greeting, errors or "Thinking…". */
+function historyOf(messages) {
+  return messages
+    .filter((m) => m.id !== 0 && !m.pending && !m.failed)
+    .slice(-HISTORY_MESSAGES)
+    .map((m) => ({ role: m.who === 'user' ? 'user' : 'assistant', text: m.text.slice(0, HISTORY_TEXT_LENGTH) }));
+}
+
+/** Where a citation leads: the web page itself, or a download of the stored file. */
+function SourceLink({ source }) {
+  if (source.source_url) {
+    return <a href={source.source_url} target="_blank" rel="noopener noreferrer">{source.title}</a>;
+  }
+  if (source.document_id) {
+    return <a href={`/api/sources/${source.document_id}/file`} download>{source.title} (download)</a>;
+  }
+  return source.title;
+}
+
 export default function ChatPage() {
   useTitle('Ask a Question');
   const [messages, setMessages] = useState([{ id: 0, who: 'bot', text: GREETING }]);
@@ -38,10 +62,11 @@ export default function ChatPage() {
 
     const userId = nextId.current++;
     const replyId = nextId.current++;
+    const history = historyOf(messages);
     setMessages((all) => [
       ...all,
       { id: userId, who: 'user', text: question },
-      { id: replyId, who: 'bot', text: 'Thinking…' },
+      { id: replyId, who: 'bot', text: 'Thinking…', pending: true },
     ]);
     setSending(true);
 
@@ -49,16 +74,20 @@ export default function ChatPage() {
     let sources = [];
     let answerType;
     let retrievalStatus;
+    let failed = false;
     try {
-      const data = await api.post('/api/chat/send', { message: question });
+      const data = await api.post('/api/chat/send', { message: question, history });
       reply = data.reply;
       sources = data.sources || [];
       answerType = data.answerType;
       retrievalStatus = data.retrievalStatus;
     } catch (error) {
       reply = errorMessage(error);
+      failed = true;
     }
-    setMessages((all) => all.map((m) => (m.id === replyId ? { ...m, text: reply, sources, answerType, retrievalStatus } : m)));
+    setMessages((all) => all.map((m) => (m.id === replyId
+      ? { ...m, text: reply, sources, answerType, retrievalStatus, pending: false, failed }
+      : m)));
     setSending(false);
     inputRef.current?.focus();
   }
@@ -94,9 +123,7 @@ export default function ChatPage() {
               <div className="chat-sources">
                 <strong>Retrieved sources</strong>
                 <ul>{m.sources.map((source) => (
-                  <li key={source.id}>[{source.number}] {source.source_url
-                    ? <a href={source.source_url} target="_blank" rel="noopener noreferrer">{source.title}</a>
-                    : source.title} (revision {source.revision})</li>
+                  <li key={source.id}>[{source.number}] <SourceLink source={source} /></li>
                 ))}</ul>
               </div>
             )}
