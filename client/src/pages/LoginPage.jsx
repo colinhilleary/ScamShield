@@ -33,34 +33,40 @@ export default function LoginPage() {
   }
 
   return (
-    <>
-      <h1>Log In</h1>
-      <p className="lead">
-        You don't need an account to use the chat, message checker, or quiz. Log in only if you already have an account.
-      </p>
+    <div className="auth-layout">
+      <div className="auth-aside">
+        <h1>Log In</h1>
+        <p className="lead">
+          You don't need an account to use the chat, message checker, or quiz. Log in only if you already have an account.
+        </p>
+      </div>
 
-      <form className="card auth-card" onSubmit={handleSubmit}>
-        {error && <div className="feedback feedback-wrong" role="alert">{error}</div>}
-        <FormField
-          id="username"
-          label="Username"
-          autoComplete="username"
-          required
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-        />
-        <FormField
-          id="password"
-          label="Password"
-          type="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-        <button type="submit" className="btn" disabled={pending}>Log in</button>
-      </form>
-      <p>New here? <Link to="/signup">Create an account</Link></p>
-    </>
+      <div>
+        <form className="card auth-card" onSubmit={handleSubmit}>
+          {error && <div className="feedback feedback-wrong" role="alert">{error}</div>}
+          <FormField
+            id="username"
+            label="Username"
+            autoComplete="username"
+          spellCheck={false}
+          autoCapitalize="none"
+            required
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+          />
+          <FormField
+            id="password"
+            label="Password"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <button type="submit" className="btn" disabled={pending}>Log in</button>
+        </form>
+        <p className="auth-switch">New here? <Link to="/signup">Create an account</Link></p>
+      </div>
+    </div>
   );
 }

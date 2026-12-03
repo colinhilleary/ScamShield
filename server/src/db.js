@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 
 import { QUIZ_QUESTIONS } from './seed/quizQuestions.js';
 
@@ -49,6 +50,13 @@ function seedQuizQuestions(db) {
   QUIZ_QUESTIONS.forEach(([scenario, isScam, explanation], i) => {
     insert.run(scenario, isScam ? 1 : 0, explanation, i + 1);
   });
+}
+
+const DEFAULT_DB_PATH = fileURLToPath(new URL('../data/scamshield.sqlite', import.meta.url));
+
+/** Open the app's database: DATABASE_PATH if set, otherwise server/data/scamshield.sqlite. */
+export function openAppDb() {
+  return openDb(process.env.DATABASE_PATH || DEFAULT_DB_PATH);
 }
 
 /** Open (and create, if needed) the SQLite database. Pass ':memory:' for tests. */

@@ -53,6 +53,28 @@ export function createKnowledgeBase({
   makeFileIngestor = (file) => new FileIngestor(file),
   makeWebIngestor = (url, options) => new WebPageIngestor(url, options),
 } = {}) {
+  const run = (ingestor, documentId) => ingest(ingestor, { embed, store: chunks, documentId });
+
+  /** Ingest a new source, creating (or finding) its catalog document once it has been read. */
+  async function ingestNew(ingestor, details) {
+    let document;
+    const result = await run(ingestor, async ({ source }) => {
+      document = await catalog.ensure(details(source));
+      return document.id;
+    });
+    return { document, result };
+  }
+
+  /** Keep the uploaded original, so the document can be reloaded or downloaded later. */
+  function attachOriginal(document, ingestor, buffer) {
+    return catalog.attachFile(document.id, {
+      revision: document.revision,
+      filename: ingestor.fileName,
+      bytes: buffer,
+      contentType: CONTENT_TYPES[path.extname(ingestor.fileName).toLowerCase()],
+    });
+  }
+
   /** Record the result of processing, and return the document as the API shows it. */
   async function finish(documentId, result) {
     await catalog.setProcessing(documentId, { chunkCount: result.chunks });
@@ -75,38 +97,19 @@ export function createKnowledgeBase({
      */
     async addFile({ buffer, fileName, title, category, description, enabled }) {
       const ingestor = makeFileIngestor({ buffer, fileName, title });
-      let document;
-      const result = await ingest(ingestor, {
-        embed,
-        store: chunks,
-        documentId: async () => {
-          document = await catalog.ensure({ sourceKey: ingestor.sourceKey, sourceType: "file", title: ingestor.title, category, description, enabled });
-          return document.id;
-        },
-      });
-      await catalog.attachFile(document.id, {
-        revision: document.revision,
-        filename: ingestor.fileName,
-        bytes: buffer,
-        contentType: CONTENT_TYPES[path.extname(ingestor.fileName).toLowerCase()],
-      });
+      const { document, result } = await ingestNew(ingestor, () => ({
+        sourceKey: ingestor.sourceKey, sourceType: "file", title: ingestor.title, category, description, enabled,
+      }));
+      await attachOriginal(document, ingestor, buffer);
       return finish(document.id, result);
     },
 
     /** Ingestion method 2: scrape a web page and add it as a document. */
     async addUrl({ url, title, category, description, enabled }) {
       const ingestor = makeWebIngestor(url, { title });
-      let document;
-      const result = await ingest(ingestor, {
-        embed,
-        store: chunks,
-        documentId: async ({ source }) => {
-          document = await catalog.ensure({
-            sourceKey: ingestor.sourceKey, sourceType: "url", title: title || source, sourceUrl: ingestor.url, category, description, enabled,
-          });
-          return document.id;
-        },
-      });
+      const { document, result } = await ingestNew(ingestor, (source) => ({
+        sourceKey: ingestor.sourceKey, sourceType: "url", title: title || source, sourceUrl: ingestor.url, category, description, enabled,
+      }));
       return finish(document.id, result);
     },
 
@@ -122,13 +125,8 @@ export function createKnowledgeBase({
       if (revision !== document.revision) throw new DatasetError(409, "This document changed. Reload it before saving again.");
 
       const ingestor = makeFileIngestor({ buffer, fileName, title: document.title });
-      const result = await ingest(ingestor, { embed, store: chunks, documentId: id });
-      await catalog.attachFile(id, {
-        revision: document.revision,
-        filename: ingestor.fileName,
-        bytes: buffer,
-        contentType: CONTENT_TYPES[path.extname(ingestor.fileName).toLowerCase()],
-      });
+      const result = await run(ingestor, id);
+      await attachOriginal(document, ingestor, buffer);
       return finish(id, result);
     },
 
@@ -148,7 +146,7 @@ export function createKnowledgeBase({
           if (!stored) throw new ReloadError("Its original file wasn't stored. Upload it again.");
           ingestor = makeFileIngestor({ buffer: stored.bytes, fileName: stored.filename, title: document.title });
         }
-        return await finish(id, await ingest(ingestor, { embed, store: chunks, documentId: id }));
+        return await finish(id, await run(ingestor, id));
       } catch (error) {
         await catalog.setProcessing(id, { error: error.message }).catch(() => {});
         throw error;

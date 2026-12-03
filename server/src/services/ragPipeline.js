@@ -48,6 +48,7 @@ export function createRetriever({
       );
       const passages = rows.filter((row) => row.similarity >= MIN_SIMILARITY).map((row) => ({
         source_key: row.source_key,
+        document_id: row.document_id,
         title: row.source,
         source_url: row.source_url || row.metadata?.url || '',
         page: row.metadata?.page,
