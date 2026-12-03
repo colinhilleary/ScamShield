@@ -44,65 +44,86 @@ export default function QuizPage() {
   }
 
   if (results) {
+    const ratio = results.total ? results.score / results.total : 0;
+    const message = ratio === 1
+      ? "Perfect. You'd be very hard to fool."
+      : ratio >= 0.7
+        ? 'Well spotted. Read the ones you missed below. Scammers count on those small details.'
+        : 'Scams are designed to look real, so this is normal. The explanations below show what to look for.';
     return (
       <>
-        <h1>Your Results</h1>
-        <p className="score">{results.score} out of {results.total} correct</p>
+        <h1>Your results</h1>
+        <div className="score-block">
+          <p className="score">{results.score}<small> / {results.total}</small></p>
+          <p className="score-message">{message}</p>
+        </div>
 
-        {results.results.map((r, index) => (
-          <div className="question" key={r.id}>
-            <fieldset>
-              <legend>Question {index + 1}</legend>
-              <div className="scenario">{r.scenario}</div>
-              <div className={`feedback ${r.correct ? 'feedback-right' : 'feedback-wrong'}`}>
-                <strong>{r.correct ? 'Correct.' : r.answered ? 'Not quite.' : 'You skipped this one.'}</strong>{' '}
-                This was {r.isScam ? 'a scam' : 'legitimate'}. {r.explanation}
-              </div>
-            </fieldset>
-          </div>
-        ))}
+        <ol className="quiz-list">
+          {results.results.map((r, index) => (
+            <li className="question" key={r.id}>
+              <fieldset>
+                <legend>Question {index + 1}</legend>
+                <div className="scenario">{r.scenario}</div>
+                <div className={`feedback ${r.correct ? 'feedback-right' : 'feedback-wrong'}`}>
+                  <strong>{r.correct ? 'Correct.' : r.answered ? 'Not quite.' : 'You skipped this one.'}</strong>{' '}
+                  This was {r.isScam ? 'a scam' : 'legitimate'}.
+                </div>
+                <p className="explanation">{r.explanation}</p>
+              </fieldset>
+            </li>
+          ))}
+        </ol>
 
-        <button type="button" className="btn" onClick={tryAgain}>Try again</button>
+        <button type="button" className="btn" onClick={tryAgain}>Take the quiz again</button>
       </>
     );
   }
 
   return (
     <>
-      <h1>Scam Quiz</h1>
-      <p className="lead">
-        Read each message or situation, then choose whether it is a <strong>scam</strong> or{' '}
-        <strong>legitimate</strong>. There's no time limit and nothing is saved.
-      </p>
+      <div className="page-intro">
+        <h1>Scam Quiz</h1>
+        <p className="lead">
+          Read each message or situation, then decide: is it a <strong>scam</strong> or is it <strong>legitimate</strong>?
+          There's no time limit and nothing is saved.
+        </p>
+      </div>
 
-      {error && <p className="feedback feedback-wrong" role="alert">{error}</p>}
+      {error && <p className="feedback feedback-wrong narrow" role="alert">{error}</p>}
       {!questions && !error && <p className="lead">Loading questions…</p>}
-      {questions?.length === 0 && <p className="card">No quiz questions have been added yet.</p>}
+      {questions?.length === 0 && <p className="card narrow">No quiz questions have been added yet.</p>}
 
       {questions?.length > 0 && (
         <form onSubmit={handleSubmit}>
-          {questions.map((q, index) => (
-            <div className="question" key={q.id}>
-              <fieldset>
-                <legend>Question {index + 1} of {questions.length}</legend>
-                <div className="scenario">{q.scenario}</div>
-                {[['scam', 'This is a scam'], ['legit', 'This is legitimate']].map(([value, label]) => (
-                  <label className="choice" key={value}>
-                    <input
-                      type="radio"
-                      name={`q${q.id}`}
-                      value={value}
-                      required
-                      checked={answers[q.id] === value}
-                      onChange={() => setAnswers((a) => ({ ...a, [q.id]: value }))}
-                    />{' '}
-                    {label}
-                  </label>
-                ))}
-              </fieldset>
-            </div>
-          ))}
-          <button type="submit" className="btn" disabled={pending}>See my results</button>
+          <ol className="quiz-list">
+            {questions.map((q, index) => (
+              <li className="question" key={q.id}>
+                <fieldset>
+                  <legend>Question {index + 1} of {questions.length}</legend>
+                  <div className="scenario">{q.scenario}</div>
+                  <div className="answer-options">
+                    {[['scam', 'This is a scam'], ['legit', 'This is legitimate']].map(([value, label]) => (
+                      <label className="choice" key={value}>
+                        <input
+                          type="radio"
+                          name={`q${q.id}`}
+                          value={value}
+                          required
+                          checked={answers[q.id] === value}
+                          onChange={() => setAnswers((a) => ({ ...a, [q.id]: value }))}
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              </li>
+            ))}
+          </ol>
+          <div className="form-actions">
+            <button type="submit" className="btn" disabled={pending}>See my results</button>
+            <span className="help-text">{Object.keys(answers).length} of {questions.length} answered</span>
+          </div>
         </form>
       )}
     </>

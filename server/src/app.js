@@ -75,7 +75,8 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
     app.use(express.static(clientDir));
     app.use((req, res, next) => {
       if (req.method !== 'GET') return next();
-      res.sendFile(path.join(clientDir, 'index.html'));
+      // `root` keeps the dot-folder check to the file name, so this also works from a folder like .claude/worktrees.
+      res.sendFile('index.html', { root: clientDir });
     });
   }
 

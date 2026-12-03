@@ -42,9 +42,10 @@ export default function UsageLogsPanel() {
 
       {summary && (
         <>
-          <p>
-            <strong>{summary.total}</strong> queries · average response <strong>{summary.avgMs} ms</strong>
-          </p>
+          <div className="stat-row">
+            <p className="stat"><strong>{summary.total}</strong><span>questions asked</span></p>
+            <p className="stat"><strong>{summary.avgMs} ms</strong><span>average response time</span></p>
+          </div>
 
           {logs.perDay.length > 0 && (
             <p className="help-text">

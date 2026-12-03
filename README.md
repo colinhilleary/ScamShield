@@ -258,10 +258,12 @@ server/
 client/
   src/
     pages/            Chat, Scanner, Quiz, Login, Signup, DevTools, Dashboard
-    components/       Layout (nav + user bar), RoleRoute, ThemeToggle, FormField, StoryList,
+    components/       Layout (header, nav, "think you've been scammed?" footer), RoleRoute, ThemeToggle,
+                      ShieldMark, RichText (chat answer formatting), FormField, StoryList,
                       DatasetManager, AddDocumentForm, DocumentCard, KnowledgeBasePanel
     auth/             AuthContext (current user)
-    styles/site.css   Theme variables (light + dark) and shared classes
+    styles/site.css   Design tokens (colour, type, spacing; light + dark) and shared classes. Fonts are
+                      self-hosted from npm: Public Sans (body) and Source Serif 4 (headings)
 shared/               Limits used by both client and server
 ```
 
