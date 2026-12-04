@@ -47,7 +47,7 @@ function Message({ message }) {
     <div className={`msg msg-bot${message.failed ? ' msg-failed' : ''}`}>
       <span className="msg-who">ScamShield</span>
       {message.pending ? (
-        <span className="typing" role="status"><span /><span /><span /><span className="sr-only">Writing a reply…</span></span>
+        <p className="typing" role="status">Writing an answer…</p>
       ) : (
         <>
           {message.answerType === 'general' && (

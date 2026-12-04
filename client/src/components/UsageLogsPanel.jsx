@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { formatDate } from '../format.js';
+import { formatDate, formatSeconds, plural } from '../format.js';
 import { useApiGet } from '../hooks.js';
 
 // What each failed answer's HTTP status means (see the ChatError messages in server/src/services/chat.js).
@@ -43,11 +43,12 @@ export default function UsageLogsPanel() {
 
       {summary && (
         <>
-          <div className="stat-row">
-            <p className="stat"><strong>{summary.total}</strong><span>questions asked</span></p>
-            <p className="stat"><strong>{summary.avgMs} ms</strong><span>average response time</span></p>
-            <p className="stat"><strong>{summary.failures}</strong><span>{summary.failures === 1 ? 'failed answer' : 'failed answers'}</span></p>
-          </div>
+          <p className="log-summary">
+            <strong>{summary.total}</strong> {summary.total === 1 ? 'question' : 'questions'} in the last {plural(logs.days, 'day')}.
+            Answers took <strong>{formatSeconds(summary.avgMs)}</strong> on average, and{' '}
+            <strong className={summary.failures ? 'log-failed' : undefined}>{summary.failures}</strong>{' '}
+            {summary.failures === 1 ? 'answer' : 'answers'} failed.
+          </p>
 
           {logs.perDay.length > 0 && (
             <p className="help-text">
@@ -77,7 +78,7 @@ export default function UsageLogsPanel() {
                       <td>{row.userId ?? 'Guest'}</td>
                       <td>{row.question ?? '—'}</td>
                       <td className={row.httpStatus >= 400 ? 'log-failed' : undefined}>{resultText(row.httpStatus)}</td>
-                      <td className="num">{row.responseMs} ms</td>
+                      <td className="num">{formatSeconds(row.responseMs)}</td>
                     </tr>
                   ))}
                 </tbody>
