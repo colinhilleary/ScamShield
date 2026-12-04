@@ -8,7 +8,8 @@
 // expectedSource  text that appears in the source's key or title, e.g. 'gift-card-scams' for file:gift-card-scams.txt
 // mustMention     groups of words: the answer must contain at least one word of every group (case is ignored)
 //
-// Used by test/accuracy.test.js (offline, for the shape) and scripts/evalChat.js (the full chat, with Gemini).
+// Asked by runAccuracyCheck (services/accuracy.js) from scripts/evalChat.js and the Developer Tools page;
+// test/accuracy.test.js checks their shape offline.
 // Add a question here whenever the chat gets one wrong, so it can't get it wrong again unnoticed.
 
 export const CHAT_QUESTIONS = [
@@ -48,7 +49,9 @@ export const CHAT_QUESTIONS = [
     name: 'family code word',
     question: 'How can my family protect ourselves from the grandparent scam?',
     expectedSource: 'grandparent-scam',
-    mustMention: [['code word', 'codeword']],
+    // Gemini words this differently from run to run; any of these is the same advice. Not a bare 'password':
+    // "never share your password" would pass without mentioning a family code word.
+    mustMention: [['code word', 'codeword', 'secret word', 'safe word', 'family password', 'passphrase', 'code phrase']],
   },
   {
     kind: 'on_topic',

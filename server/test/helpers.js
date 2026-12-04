@@ -55,9 +55,12 @@ export function makeClient(base) {
       cookie = pair.endsWith('=') ? '' : pair;
     }
     const text = await res.text();
-    // Responses are JSON, except file downloads, which come back as plain text here.
-    const isJson = (res.headers.get('content-type') ?? '').includes('json');
-    return { status: res.status, headers: res.headers, body: text ? (isJson ? JSON.parse(text) : text) : null };
+    // Responses are JSON, except file downloads, which come back as plain text here, and streams of one JSON
+    // object per line (ndjson), which come back as an array.
+    const type = res.headers.get('content-type') ?? '';
+    const parse = type.includes('ndjson') ? (body) => body.trim().split('\n').map((line) => JSON.parse(line))
+      : type.includes('json') ? JSON.parse : (body) => body;
+    return { status: res.status, headers: res.headers, body: text ? parse(text) : null };
   }
 
   return {

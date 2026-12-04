@@ -1,3 +1,4 @@
+import AccuracyCheck from '../components/AccuracyCheck.jsx';
 import DatasetManager from '../components/DatasetManager.jsx';
 import PreviewCleaning from '../components/PreviewCleaning.jsx';
 import StoryList from '../components/StoryList.jsx';
@@ -13,6 +14,7 @@ export default function DevToolsPage() {
       <StoryList endpoint="/api/dev" />
       <DatasetManager />
       <PreviewCleaning />
+      <AccuracyCheck />
     </>
   );
 }

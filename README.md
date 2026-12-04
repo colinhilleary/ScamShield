@@ -203,17 +203,20 @@ the earlier turns (`shared/redact.js`) before they reach Gemini or the dataset s
 **Citations.** Each source under an answer is a link: a web page opens in a new tab, and a file is downloaded
 from `/api/sources/:id/file` (no login needed, only for documents that are switched on).
 
-**Accuracy check (Developer story 9).** `server/test/fixtures/chatQuestions.js` holds known questions answered by
-the documents in `server/docs/samples/`, plus off-topic and safety questions. `npm run eval:chat` asks each one
-through the same steps as the chat and checks two things separately:
+**Accuracy check (Developer story 9).** `server/src/services/chatQuestions.js` holds known questions answered by
+the documents in `server/docs/samples/`, plus off-topic and safety questions. The check asks each one through the
+same steps as the chat and scores two things separately:
 
 - **Retrieval:** an on-topic question must find its expected document; an off-topic one must find nothing.
 - **Answer:** it must contain the key facts listed for the question and cite the expected source as `[n]`;
   an off-topic answer must not cite anything.
 
-It prints `ok` or `MISS` per question with the reason, then the totals per kind, and exits with 1 if any
-question missed. It needs Gemini and Supabase, with the sample documents ingested and switched on, and waits 4 s
-between questions (set `CHAT_EVAL_DELAY_MS`). `npm test` checks the scoring itself offline
+Run it from **Developer Tools → Accuracy check** (`/dev#accuracy`), where the results appear one by one ("Show answer"
+opens Gemini's reply), or with `npm run eval:chat` in the terminal, which prints the reply of each miss and exits
+with 1 if any question missed. It needs Gemini and Supabase, with the
+sample documents ingested and switched on, and waits 4 s between questions (`CHAT_EVAL_DELAY_MS` for the
+terminal). If Gemini fails, the question is retried once; if it fails again it's shown as "Not scored" and left
+out of the totals, since a busy Gemini says nothing about accuracy. `npm test` checks the scoring offline
 (`server/test/accuracy.test.js`). Run it after changing the prompt, `MIN_SIMILARITY` or the dataset, and add a
 question whenever the chat gets one wrong.
 
@@ -340,6 +343,7 @@ sign-up validation returns `{ "errors": { "field": ["message"] } }`.
 | `POST /api/scan` `{text}` | anyone | `{text, level, label, summary, method, reasons: [{text, quote, sources}], highlights: [{start, end, reason}], sources}`. `level` is `low`, `medium` or `high`; `method` is `ai` or `rules`; `highlights` are character offsets into the returned `text` (the trimmed message), pointing at `reasons[reason]` |
 | `GET /api/quiz/questions`, `POST /api/quiz/submit` `{answers}` | anyone | Quiz (answers aren't sent until you submit) |
 | `GET /api/dev` | Developer | Developer stories |
+| `POST /api/dev/accuracy` | Developer | Run the accuracy check (story 9); streams one JSON result per line |
 | `GET /api/documents` | Developer, Administrator | Every document with its status |
 | `POST /api/documents/upload` (multipart: `file`, optional `title`, `category`, `description`, `enabled`) | Developer, Administrator | Add a .pdf, .txt or .md file |
 | `POST /api/documents/url` `{url, title?, category?, description?, enabled?}` | Developer, Administrator | Scrape and add a web page |

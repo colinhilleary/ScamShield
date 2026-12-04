@@ -1,15 +1,24 @@
 /**
- * Scoring for the chat accuracy check (Developer story 9): did a known question (test/fixtures/chatQuestions.js)
- * get the right passages, and does the answer say what it should? Pure functions, so they're tested offline;
- * scripts/evalChat.js runs the real chat and passes its results here.
+ * The chat accuracy check (Developer story 9): ask the known questions (chatQuestions.js) through the same steps
+ * as POST /api/chat/send, then check whether each got the right passages and whether its answer says what it should.
+ * Run from scripts/evalChat.js (npm run eval:chat) and from the Developer Tools page (POST /api/dev/accuracy).
  */
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { redactSensitive } from '../../../shared/redact.js';
+import { getChatReply } from './chat.js';
+import { CHAT_QUESTIONS } from './chatQuestions.js';
+import { numberSources, retrieveDatasetContext } from './ragPipeline.js';
+
+export const KINDS = ['on_topic', 'off_topic', 'safety'];
 
 // Gemini often writes curly apostrophes ("don’t"); compare them as straight ones.
 const normalize = (text) => text.toLowerCase().replace(/[‘’]/g, "'");
 
-/** The [n] citation numbers used in an answer. */
+/** The citation numbers used in an answer: [1], and grouped ones like [1, 2] (the chat shows both; see RichText.jsx). */
 export function citedNumbers(answer) {
-  return new Set([...answer.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1])));
+  return new Set([...answer.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)]
+    .flatMap((match) => match[1].split(',').map(Number)));
 }
 
 /** The numbered source (from numberSources) whose key or title contains `expected`, or undefined. */
@@ -52,4 +61,95 @@ export function scoreQuestion(question, { passages, sources, answer }) {
   }
 
   return { ok: retrieval.ok && reply.ok, retrieval, answer: reply };
+}
+
+/** Thrown when the check can't run at all, e.g. the knowledge base isn't connected. */
+export class AccuracyCheckError extends Error {}
+
+/** Wait, but stop early (without throwing) when the run is cancelled. */
+const pause = (ms, signal) => sleep(ms, undefined, { signal }).catch(() => {});
+
+/**
+ * Ask one question and score it. Returns { name, kind, question, status: 'ok' | 'miss' | 'error', ms, retrieval, answer, reply },
+ * where `reply` is Gemini's answer ('' for an error), so a developer can see why a question was marked wrong.
+ * A Gemini failure (busy, unreachable, ...) is retried once after `retryDelayMs`; if it fails again the question is
+ * an 'error', which says nothing about accuracy and is left out of the totals.
+ */
+async function checkQuestion(question, { retrieve, reply, retryDelayMs, signal }) {
+  const started = performance.now();
+  // The chat route redacts the question before searching or asking Gemini, so do the same.
+  const message = redactSensitive(question.question);
+  const context = await retrieve(message);
+  if (context.status !== 'connected') {
+    throw new AccuracyCheckError(`The knowledge base is ${context.status.replace('_', ' ')}: check the Supabase settings.`);
+  }
+  const { passages, sources } = numberSources(context.passages);
+
+  let answer;
+  let failure;
+  for (let attempt = 1; attempt <= 2 && answer === undefined && !signal?.aborted; attempt += 1) {
+    if (attempt === 2) await pause(retryDelayMs, signal);
+    try {
+      answer = await reply(message, { passages });
+    } catch (error) {
+      failure = error;
+    }
+  }
+
+  const base = { name: question.name, kind: question.kind, question: question.question };
+  const ms = Math.round(performance.now() - started);
+  if (answer === undefined) {
+    const { retrieval } = scoreQuestion(question, { passages, sources, answer: '' });
+    return { ...base, status: 'error', ms, retrieval, answer: { ok: false, note: failure?.message ?? 'cancelled' }, reply: '' };
+  }
+  const score = scoreQuestion(question, { passages, sources, answer });
+  return { ...base, status: score.ok ? 'ok' : 'miss', ms, retrieval: score.retrieval, answer: score.answer, reply: answer };
+}
+
+/**
+ * Totals per kind and overall. Errors are counted but not scored, so a busy Gemini can't lower the accuracy.
+ * Returns { kinds: { [kind]: { asked, errors, scored, retrieval, answer, correct } }, scored, correct, errors }.
+ */
+export function summarize(results) {
+  const kinds = {};
+  for (const result of results) {
+    const kind = (kinds[result.kind] ??= { asked: 0, errors: 0, scored: 0, retrieval: 0, answer: 0, correct: 0 });
+    kind.asked += 1;
+    if (result.status === 'error') {
+      kind.errors += 1;
+      continue;
+    }
+    kind.scored += 1;
+    if (result.retrieval.ok) kind.retrieval += 1;
+    if (result.answer.ok) kind.answer += 1;
+    if (result.status === 'ok') kind.correct += 1;
+  }
+  const total = (field) => Object.values(kinds).reduce((sum, kind) => sum + kind[field], 0);
+  return { kinds, scored: total('scored'), correct: total('correct'), errors: total('errors') };
+}
+
+/**
+ * Ask every known question, one at a time, waiting `delayMs` between them so Gemini's free-tier rate limit isn't hit.
+ * `onResult` gets each result as soon as it's ready. Stops early when `signal` is aborted.
+ * Returns { results, summary }. Throws AccuracyCheckError if the knowledge base isn't connected.
+ * The defaults use the real chat; tests pass fakes for `retrieve` and `reply`.
+ */
+export async function runAccuracyCheck({
+  questions = CHAT_QUESTIONS,
+  retrieve = retrieveDatasetContext,
+  reply = getChatReply,
+  delayMs = 4000,
+  retryDelayMs = 15_000,
+  onResult = () => {},
+  signal,
+} = {}) {
+  const results = [];
+  for (const [index, question] of questions.entries()) {
+    if (index > 0) await pause(delayMs, signal);
+    if (signal?.aborted) break;
+    const result = await checkQuestion(question, { retrieve, reply, retryDelayMs, signal });
+    results.push(result);
+    onResult(result);
+  }
+  return { results, summary: summarize(results) };
 }
