@@ -51,7 +51,7 @@ function tableQuery(state, table) {
   let patch;
   let sort = [];
   let window;
-  let returning = false;
+  let selected = false; // update() returns rows only when .select() is chained, as in supabase-js
 
   const run = () => {
     if (state.failNext?.table === table) {
@@ -62,7 +62,7 @@ function tableQuery(state, table) {
     const matches = state.docs.filter((doc) => filters.every((test) => test(doc)));
     if (action === 'update') {
       for (const doc of matches) Object.assign(doc, patch);
-      return { data: returning ? matches.map((doc) => ({ ...doc })) : null, error: null };
+      return { data: selected ? matches.map((doc) => ({ ...doc })) : null, error: null };
     }
     if (action === 'delete') {
       state.docs = state.docs.filter((doc) => !matches.includes(doc));
@@ -78,7 +78,7 @@ function tableQuery(state, table) {
 
   let single = false;
   const builder = {
-    select: () => ((returning = true), builder),
+    select: () => ((selected = true), builder),
     eq: (column, value) => (filters.push((doc) => doc[column] === value), builder),
     not: (column, operator, value) => (operator === 'is' && value === null && filters.push((doc) => doc[column] != null), builder),
     order: (column, { ascending = true } = {}) => (sort.push({ column, ascending }), builder),

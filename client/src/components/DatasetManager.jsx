@@ -14,6 +14,8 @@ export default function DatasetManager() {
   const changeDocuments = (change) => setData((current) => ({ ...current, documents: change(current.documents) }));
   const showUpdated = (updated) => changeDocuments((list) => list.map((doc) => (doc.id === updated.id ? updated : doc)));
   const dropRemoved = (id) => changeDocuments((list) => list.filter((doc) => doc.id !== id));
+  // Adding a source that is already in the dataset updates that document, so take out any older copy first.
+  const showAdded = ({ document: added }) => changeDocuments((list) => [added, ...list.filter((doc) => doc.id !== added.id)]);
 
   return (
     <section id="dataset" aria-labelledby="dataset-heading">
@@ -23,7 +25,7 @@ export default function DatasetManager() {
         Switch a document off to stop the chatbot using it without deleting it.
       </p>
 
-      <AddDocumentForm onAdded={reload} />
+      <AddDocumentForm onAdded={showAdded} />
 
       <div className="dataset-heading">
         <h3>Documents{documents ? ` (${documents.length})` : ''}</h3>

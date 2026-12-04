@@ -75,10 +75,14 @@ export function createDatasetService({ db = getClient } = {}) {
   const table = () => db().from(TABLE);
   const bucket = () => db().storage.from(FILES_BUCKET);
 
-  async function get(id) {
-    const row = check(await table().select("*").eq("id", id).maybeSingle(), "look up the document");
+  /** The row a single-row query found, or a 404. */
+  function found(row) {
     if (!row) throw new DatasetError(404, "Document not found.");
     return row;
+  }
+
+  async function get(id) {
+    return found(check(await table().select("*").eq("id", id).maybeSingle(), "look up the document"));
   }
 
   async function getByKey(sourceKey) {
@@ -93,11 +97,15 @@ export function createDatasetService({ db = getClient } = {}) {
     return check(await save(null, null, metadata), "save the document");
   }
 
+  /** Save an edit to `current`, the stored row the caller already has. */
+  async function saveEdit(current, body) {
+    checkRevision(body.revision, current);
+    return check(await save(current.id, body.revision, validateMetadata(body, current)), "save the document");
+  }
+
   async function update(id, body) {
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new DatasetError(400, "Provide document details.");
-    const current = await get(id);
-    checkRevision(body.revision, current);
-    return check(await save(id, body.revision, validateMetadata(body, current)), "save the document");
+    return saveEdit(await get(id), body);
   }
 
   /** Every document, most recently changed first. */
@@ -135,7 +143,7 @@ export function createDatasetService({ db = getClient } = {}) {
       const existing = await getByKey(sourceKey);
       if (existing) {
         const changes = Object.fromEntries(Object.entries(given).filter(([field, value]) => value !== undefined && value !== existing[field]));
-        return Object.keys(changes).length ? update(existing.id, { ...pickEditable(existing), ...changes, revision: existing.revision }) : existing;
+        return Object.keys(changes).length ? saveEdit(existing, { ...pickEditable(existing), ...changes, revision: existing.revision }) : existing;
       }
       try {
         return await create(
@@ -201,9 +209,7 @@ export function createDatasetService({ db = getClient } = {}) {
       const patch = error === undefined
         ? { chunk_count: chunkCount, processed_at: new Date().toISOString(), process_error: null }
         : { process_error: String(error).slice(0, 1000) };
-      const row = check(await table().update(patch).eq("id", id).select("*").maybeSingle(), "record the processing result");
-      if (!row) throw new DatasetError(404, "Document not found.");
-      return row;
+      return found(check(await table().update(patch).eq("id", id).select("*").maybeSingle(), "record the processing result"));
     },
 
     /** Remove a document: its stored file, and (by cascade) its passages. @returns the removed document */

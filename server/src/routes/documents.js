@@ -151,7 +151,7 @@ export function documentRoutes({ knowledge }) {
   });
 
   router.get("/:id/file", async (req, res) => {
-    const stored = await knowledge.downloadFile(req.documentId);
+    const stored = await knowledge.downloadFile(await knowledge.get(req.documentId));
     if (!stored) return res.status(404).json({ error: "No file has been stored for this document." });
     sendStoredFile(res, stored);
   });

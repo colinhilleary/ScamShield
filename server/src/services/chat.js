@@ -54,7 +54,7 @@ const FALLBACK_ERROR = [502, 'The chatbot is temporarily unavailable. Please try
  * Generate an answer using the current dataset passages selected by the chat route.
  * `history` is the earlier conversation, oldest first: [{ role: 'user' | 'assistant', text }].
  */
-export async function getChatReply(message, { apiKey, model, fetchImpl, passages = [], history = [] } = {}) {
+export async function getChatReply(message, { passages = [], history = [], ...options } = {}) {
   try {
     return await generateText({
       systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
@@ -65,7 +65,7 @@ export async function getChatReply(message, { apiKey, model, fetchImpl, passages
         })))}` },
       ]),
       generationConfig: { maxOutputTokens: 2048 },
-    }, { apiKey, model, fetchImpl });
+    }, options);
   } catch (error) {
     const [status, text] = CHAT_ERRORS[error.reason] ?? FALLBACK_ERROR;
     throw new ChatError(status, text);

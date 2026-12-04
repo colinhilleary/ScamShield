@@ -20,7 +20,7 @@ export function sourceRoutes({ knowledge }) {
   router.get("/:id/file", async (req, res) => {
     const document = await knowledge.get(req.documentId);
     if (!document.enabled) return res.status(404).json({ error: NOT_AVAILABLE });
-    const stored = await knowledge.downloadFile(req.documentId);
+    const stored = await knowledge.downloadFile(document);
     if (!stored) return res.status(404).json({ error: NOT_AVAILABLE });
     sendStoredFile(res, stored);
   });

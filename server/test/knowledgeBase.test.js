@@ -465,6 +465,14 @@ describe('Supabase round trips', () => {
     await setup.kb.reload(document.id);
     assert.equal(setup.reads, 2);
   });
+
+  it('reloading everything reads no document again after listing them', async () => {
+    const setup = countingGets();
+    await setup.kb.addFile(textFile('Hang up on fake IRS callers.'));
+    await setup.kb.addUrl({ url: 'https://example.org/a' });
+    await setup.kb.reloadAll();
+    assert.equal(setup.reads, 0);
+  });
 });
 
 describe('listing and downloading', () => {
@@ -479,7 +487,7 @@ describe('listing and downloading', () => {
     const { kb } = knowledgeBase();
     const file = (await kb.addFile(textFile('Stored text.', 'stored.txt'))).document;
     const page = (await kb.addUrl({ url: 'https://example.org/a' })).document;
-    assert.equal((await kb.downloadFile(file.id)).bytes.toString(), 'Stored text.');
-    assert.equal(await kb.downloadFile(page.id), null);
+    assert.equal((await kb.downloadFile(await kb.get(file.id))).bytes.toString(), 'Stored text.');
+    assert.equal(await kb.downloadFile(page), null);
   });
 });

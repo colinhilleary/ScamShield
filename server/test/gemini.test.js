@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { GeminiError, generateJson, generateText } from '../src/services/gemini.js';
-
-const respond = (status, body) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
-const answer = (text, finishReason = 'STOP') => respond(200, { candidates: [{ finishReason, content: { parts: [{ text }] } }] });
+import { geminiAnswer as answer, geminiReply as respond } from './helpers.js';
 const request = { contents: [{ role: 'user', parts: [{ text: 'Hi' }] }] };
 
 async function reasonFor(promise) {

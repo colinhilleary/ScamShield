@@ -7,6 +7,7 @@ import { redactSensitive } from '../../shared/redact.js';
 import { findRuleSignals } from '../src/services/scan/rules.js';
 import { createScanner, ruleLevel } from '../src/services/scanner.js';
 import { SCAN_MESSAGES } from './fixtures/scanMessages.js';
+import { geminiAnswer, geminiReply } from './helpers.js';
 
 const ids = (signals) => signals.map((signal) => signal.id);
 const noRetrieval = async () => ({ passages: [], status: 'not_configured' });
@@ -212,18 +213,13 @@ describe('scam check: combining the AI judgment with the rules', () => {
 });
 
 describe('scam check: Gemini request', () => {
-  const reply = (body, init = {}) => ({
-    ok: init.status ? init.status < 400 : true,
-    status: init.status ?? 200,
-    json: async () => body,
-  });
-  const answer = (json) => reply({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(json) }] } }] });
+  const answer = (json) => geminiAnswer(JSON.stringify(json));
 
   it('asks for structured JSON and reads it', async () => {
     let request;
     const judge = createGeminiJudge({
       apiKey: 'test-key',
-      fetchImpl: async (url, init) => { request = { url, body: JSON.parse(init.body) }; return answer({ level: 'high', summary: 'Scam.', reasons: [{ reason: 'Gift cards.', quote: 'gift cards', sources: [1] }] }); },
+      fetchImpl: async (url, init) => { request = { url, body: JSON.parse(init.body) }; return answer({ level: 'high', summary: 'Scam.', reasons: [{ reason: 'Gift cards.', quote: 'gift cards', sources: [1] }] })(); },
     });
     const result = await judge({
       text: 'Buy gift cards',
@@ -243,15 +239,15 @@ describe('scam check: Gemini request', () => {
 
   it('rejects an answer it cannot use', async () => {
     const judgeWith = (fetchImpl) => createGeminiJudge({ apiKey: 'k', fetchImpl });
-    await assert.rejects(judgeWith(async () => answer({ level: 'certain', summary: '', reasons: [] }))({ text: 'x', passages: [] }));
-    await assert.rejects(judgeWith(async () => reply({}, { status: 500 }))({ text: 'x', passages: [] }));
-    await assert.rejects(judgeWith(async () => reply({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'not json' }] } }] }))({ text: 'x', passages: [] }));
+    await assert.rejects(judgeWith(answer({ level: 'certain', summary: '', reasons: [] }))({ text: 'x', passages: [] }));
+    await assert.rejects(judgeWith(geminiReply(500, {}))({ text: 'x', passages: [] }));
+    await assert.rejects(judgeWith(geminiAnswer('not json'))({ text: 'x', passages: [] }));
     await assert.rejects(createGeminiJudge({ apiKey: '' })({ text: 'x', passages: [] }));
   });
 
   it('keeps at most five short reasons', async () => {
     const many = Array.from({ length: 8 }, (_, i) => ({ reason: `Reason ${i} ${'x'.repeat(400)}`, quote: `q${i}` }));
-    const judge = createGeminiJudge({ apiKey: 'k', fetchImpl: async () => answer({ level: 'medium', summary: 'Careful.', reasons: many }) });
+    const judge = createGeminiJudge({ apiKey: 'k', fetchImpl: answer({ level: 'medium', summary: 'Careful.', reasons: many }) });
     const { reasons } = await judge({ text: 'x', passages: [] });
     assert.equal(reasons.length, 5);
     assert.ok(reasons.every((r) => r.reason.length <= 300));

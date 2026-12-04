@@ -38,15 +38,17 @@ export default function DocumentCard({ document: doc, onUpdated, onRemoved, onCo
   const base = `/api/documents/${doc.id}`;
   const isFile = doc.source_type === 'file';
 
-  /** Run an action; show its outcome on the card, and the document the server sent back (every action but remove). */
-  async function run(what, action, successText) {
+  /**
+   * Run an action and show its outcome on the card (`successText` turns the server's answer into the message).
+   * `after` gets the answer too; by default it shows the document the server sent back.
+   */
+  async function run(what, action, successText, after = (result) => onUpdated(result.document)) {
     setBusy(what);
     setMessage(null);
     try {
       const result = await action();
-      setMessage({ kind: 'right', text: typeof successText === 'function' ? successText(result) : successText });
-      if (what === 'remove') onRemoved(doc.id);
-      else onUpdated(result.document);
+      if (successText) setMessage({ kind: 'right', text: successText(result) });
+      after(result);
       return true;
     } catch (e) {
       setMessage({ kind: 'wrong', text: errorMessage(e) });
@@ -61,12 +63,12 @@ export default function DocumentCard({ document: doc, onUpdated, onRemoved, onCo
     run(
       'toggle',
       () => api.patch(base, { ...editable(doc), enabled: !doc.enabled, revision: doc.revision }),
-      doc.enabled ? 'Switched off: the chatbot will stop using this document.' : 'Switched on: the chatbot can use this document again.',
+      () => (doc.enabled ? 'Switched off: the chatbot will stop using this document.' : 'Switched on: the chatbot can use this document again.'),
     );
 
   async function save(event) {
     event.preventDefault();
-    const saved = await run('save', () => api.patch(base, { ...form, enabled: doc.enabled, revision: doc.revision }), 'Saved.');
+    const saved = await run('save', () => api.patch(base, { ...form, enabled: doc.enabled, revision: doc.revision }), () => 'Saved.');
     if (saved) setEditing(false);
   }
 
@@ -95,7 +97,8 @@ export default function DocumentCard({ document: doc, onUpdated, onRemoved, onCo
 
   function remove() {
     if (!window.confirm(`Remove "${doc.title}" from the dataset? The chatbot will stop using it, and its stored file and passages are deleted.`)) return;
-    run('remove', () => api.delete(base), ({ chunks }) => `Removed ${doc.title} (${plural(chunks, 'passage')}).`);
+    // The card leaves the list, so there is no message to show on it.
+    run('remove', () => api.delete(base), null, () => onRemoved(doc.id));
   }
 
   const disabled = busy !== null;
