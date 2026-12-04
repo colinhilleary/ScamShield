@@ -1,6 +1,6 @@
 /**
- * Shared by the server (before the scam check calls Gemini) and the client (before "Ask about this message"
- * fills in the chat).
+ * Used by the server before the scam check and the chat call Gemini, and by the client before "Ask about this
+ * message" fills in the chat box.
  *
  * Take card numbers, ID numbers and one-time codes out of a pasted message before any of it leaves the server
  * (to Gemini or the knowledge-base search). People often paste a message with these in it; the check doesn't need them.

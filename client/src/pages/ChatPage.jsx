@@ -164,7 +164,8 @@ export default function ChatPage() {
         <div className="safety-note">
           <p>
             <strong>We will never ask for your passwords.</strong>
-            Don't type bank numbers, PINs or one-time codes here. You don't need them to get help.
+            Don't type bank numbers, PINs or one-time codes here. You don't need them to get help, and if you do, we
+            take them out before your question reaches our AI.
           </p>
         </div>
       </aside>

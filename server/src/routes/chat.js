@@ -1,5 +1,6 @@
 import { Router } from 'express';
 
+import { redactSensitive } from '../../../shared/redact.js';
 import { ChatError, getChatReply } from '../services/chat.js';
 import { numberSources, retrieveDatasetContext } from '../services/ragPipeline.js';
 import { logChatQuery } from '../usageLogs.js';
@@ -20,7 +21,7 @@ function parseHistory(raw) {
   return raw.slice(-MAX_HISTORY_MESSAGES).map((turn) => {
     const text = typeof turn?.text === 'string' ? turn.text.trim() : '';
     if (!HISTORY_ROLES.includes(turn?.role) || !text) throw new BadHistory();
-    return { role: turn.role, text: text.slice(0, MAX_HISTORY_TEXT_LENGTH) };
+    return { role: turn.role, text: redactSensitive(text).slice(0, MAX_HISTORY_TEXT_LENGTH) };
   });
 }
 
@@ -28,9 +29,11 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
   const router = Router();
 
   router.post('/send', async (req, res) => {
-    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
-    if (!message) return res.status(400).json({ error: 'Please type a message.' });
-    if (message.length > MAX_MESSAGE_LENGTH) return res.status(400).json({ error: 'That message is too long.' });
+    const typed = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    if (!typed) return res.status(400).json({ error: 'Please type a message.' });
+    if (typed.length > MAX_MESSAGE_LENGTH) return res.status(400).json({ error: 'That message is too long.' });
+    // Card numbers, ID numbers and codes never reach Gemini or the search; the chat doesn't need them.
+    const message = redactSensitive(typed);
     let history;
     try {
       history = parseHistory(req.body.history);

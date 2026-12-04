@@ -197,6 +197,9 @@ Retrieval never breaks the chat: in the last two cases the user still gets a gen
 with the previous question plus the new one, so a follow-up like "What should I do next?" still finds the right
 passages. Nothing is stored on the server: refreshing the page starts a new conversation.
 
+**Privacy.** Card numbers, ID numbers, one-time codes and long account numbers are removed from the question and
+the earlier turns (`shared/redact.js`) before they reach Gemini or the dataset search.
+
 **Citations.** Each source under an answer is a link: a web page opens in a new tab, and a file is downloaded
 from `/api/sources/:id/file` (no login needed, only for documents that are switched on).
 
@@ -209,7 +212,7 @@ from `/api/sources/:id/file` (no login needed, only for documents that are switc
    `paypa1-login.com` or `paypal.com.account-check.net`, bare IP addresses, shortened links, look-alike letters,
    unusual endings like `.xyz`). Phone numbers are noted but don't raise the level on their own.
 2. **Privacy.** Card numbers (checked with the Luhn checksum), ID numbers, one-time codes and long account numbers
-   are removed (`shared/redact.js`) before anything leaves the server. Nothing is stored.
+   are removed (`shared/redact.js`, the same as the chat) before anything leaves the server. Nothing is stored.
 3. **AI judgment.** The knowledge base is searched for passages like the message, and Gemini answers in a fixed
    JSON shape: a level, a one-sentence summary, and up to five reasons, each quoting the message and citing sources.
 4. **Safety net.** The result is never lower than the rules allow: if the rules find a strong sign (a gift-card
