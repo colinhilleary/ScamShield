@@ -1,4 +1,4 @@
-import { candidateText, requestGemini } from './gemini.js';
+import { generateText } from './gemini.js';
 
 const SYSTEM_INSTRUCTION = `You are ScamShield, an assistant helping older adults recognize scams
 and understand practical next steps. Use plain, respectful language and short paragraphs.
@@ -38,23 +38,25 @@ function buildContents(history, questionParts) {
   return contents;
 }
 
+// What the chat tells people for each way a Gemini call can fail (see GeminiError in gemini.js).
+const CHAT_ERRORS = {
+  not_configured: [503, 'The chatbot is not configured yet. Please try again later.'],
+  bad_key: [503, "The chatbot's AI credentials were rejected. Please contact the site administrator."],
+  no_model: [503, "The chatbot's configured AI model is unavailable. Please contact the site administrator."],
+  busy: [503, 'The chatbot is busy or its usage limit was reached. Please try again later.'],
+  service_error: [502, 'The chatbot could not reach its AI service. Please try again later.'],
+  incomplete: [502, 'The chatbot could not produce a complete answer. Please try rephrasing your question.'],
+  timeout: [504, 'The chatbot took too long to respond. Please try again.'],
+};
+const FALLBACK_ERROR = [502, 'The chatbot is temporarily unavailable. Please try again later.'];
+
 /**
  * Generate an answer using the current dataset passages selected by the chat route.
  * `history` is the earlier conversation, oldest first: [{ role: 'user' | 'assistant', text }].
  */
-export async function getChatReply(message, {
-  apiKey = process.env.GEMINI_API_KEY,
-  model,
-  fetchImpl = fetch,
-  passages = [],
-  history = [],
-} = {}) {
-  if (!apiKey?.trim()) {
-    throw new ChatError(503, 'The chatbot is not configured yet. Please try again later.');
-  }
-
+export async function getChatReply(message, { apiKey, model, fetchImpl, passages = [], history = [] } = {}) {
   try {
-    const response = await requestGemini({
+    return await generateText({
       systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
       contents: buildContents(history, [
         { text: message },
@@ -64,32 +66,8 @@ export async function getChatReply(message, {
       ]),
       generationConfig: { maxOutputTokens: 2048 },
     }, { apiKey, model, fetchImpl });
-
-    // Read only known error reasons; never forward raw provider details or credentials.
-    if (!response.ok && response.status !== 429) {
-      const errorBody = await response.json().catch(() => null);
-      const invalidKey = errorBody?.error?.details?.some((detail) => detail.reason === 'API_KEY_INVALID');
-      if (invalidKey || response.status === 401 || response.status === 403) {
-        throw new ChatError(503, "The chatbot's AI credentials were rejected. Please contact the site administrator.");
-      }
-      if (response.status === 404) {
-        throw new ChatError(503, "The chatbot's configured AI model is unavailable. Please contact the site administrator.");
-      }
-      throw new ChatError(502, 'The chatbot could not reach its AI service. Please try again later.');
-    }
-    if (response.status === 429) {
-      throw new ChatError(503, 'The chatbot is busy or its usage limit was reached. Please try again later.');
-    }
-    const reply = candidateText(await response.json());
-    if (!reply) {
-      throw new ChatError(502, 'The chatbot could not produce a complete answer. Please try rephrasing your question.');
-    }
-    return reply;
   } catch (error) {
-    if (error instanceof ChatError) throw error;
-    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
-      throw new ChatError(504, 'The chatbot took too long to respond. Please try again.');
-    }
-    throw new ChatError(502, 'The chatbot is temporarily unavailable. Please try again later.');
+    const [status, text] = CHAT_ERRORS[error.reason] ?? FALLBACK_ERROR;
+    throw new ChatError(status, text);
   }
 }

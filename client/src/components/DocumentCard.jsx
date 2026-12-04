@@ -24,9 +24,11 @@ function statusText(doc) {
  *
  * @param {object} props
  * @param {object} props.document  a document as returned by GET /api/documents
- * @param {() => Promise<void>} props.onChanged  reload the list after any change
+ * @param {(document: object) => void} props.onUpdated  show the document as the server returned it after a change
+ * @param {(id: number) => void} props.onRemoved  take the removed document out of the list
+ * @param {() => void} props.onConflict  someone else changed the document: reload the list to show their version
  */
-export default function DocumentCard({ document: doc, onChanged }) {
+export default function DocumentCard({ document: doc, onUpdated, onRemoved, onConflict }) {
   const [busy, setBusy] = useState(null); // 'toggle' | 'save' | 'replace' | 'reload' | 'remove'
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(editable(doc));
@@ -36,18 +38,19 @@ export default function DocumentCard({ document: doc, onChanged }) {
   const base = `/api/documents/${doc.id}`;
   const isFile = doc.source_type === 'file';
 
-  /** Run an action; show its outcome on the card and refresh the list. */
+  /** Run an action; show its outcome on the card, and the document the server sent back (every action but remove). */
   async function run(what, action, successText) {
     setBusy(what);
     setMessage(null);
     try {
       const result = await action();
       setMessage({ kind: 'right', text: typeof successText === 'function' ? successText(result) : successText });
-      await onChanged();
+      if (what === 'remove') onRemoved(doc.id);
+      else onUpdated(result.document);
       return true;
     } catch (e) {
       setMessage({ kind: 'wrong', text: errorMessage(e) });
-      if (e.status === 409) onChanged(); // someone else changed it: show the current version
+      if (e.status === 409) onConflict(); // someone else changed it: show the current version
       return false;
     } finally {
       setBusy(null);

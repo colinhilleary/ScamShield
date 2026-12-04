@@ -149,13 +149,14 @@ export function createDatasetService({ db = getClient } = {}) {
     },
 
     /**
-     * Store a file as the document's original and record it. The caller's `revision` must be the current one.
+     * Store a file as the original of `document` (the row the caller already has, so it isn't read again) and
+     * record it. If the document changed since the caller read it, the database refuses (409) and the file is
+     * removed again.
      * @returns the updated document
      */
-    async attachFile(id, { revision, filename, bytes, contentType }) {
+    async attachFile(document, { filename, bytes, contentType }) {
       validateFile({ filename, bytes });
-      const current = await get(id);
-      checkRevision(revision, current);
+      const { id, revision } = document;
 
       const objectPath = `${id}/${randomUUID()}${path.extname(filename).toLowerCase()}`;
       check(await bucket().upload(storagePath(objectPath), bytes, { contentType: contentType || "application/octet-stream", upsert: false }), "store the file");
@@ -180,13 +181,12 @@ export function createDatasetService({ db = getClient } = {}) {
         if ([400, 404, 409].includes(error.status)) await removeStoredFile(objectPath).catch(() => {});
         throw error;
       }
-      if (current.storage_path) await removeStoredFile(current.storage_path).catch(() => {}); // the replaced original
+      if (document.storage_path) await removeStoredFile(document.storage_path).catch(() => {}); // the replaced original
       return updated;
     },
 
-    /** @returns {Promise<{ bytes: Buffer, filename: string } | null>} null if no file was stored for it */
-    async downloadFile(id) {
-      const document = await get(id);
+    /** @returns {Promise<{ bytes: Buffer, filename: string } | null>} null if no file was stored for `document` */
+    async downloadFile(document) {
       if (!document.storage_path) return null;
       const { data, error } = await bucket().download(storagePath(document.storage_path));
       if (error) {
@@ -196,12 +196,14 @@ export function createDatasetService({ db = getClient } = {}) {
       return { bytes: Buffer.from(await data.arrayBuffer()), filename: document.original_filename };
     },
 
-    /** Record the outcome of processing a document into passages, without changing its revision. */
+    /** Record the outcome of processing a document into passages, without changing its revision. @returns the document */
     async setProcessing(id, { chunkCount, error }) {
       const patch = error === undefined
         ? { chunk_count: chunkCount, processed_at: new Date().toISOString(), process_error: null }
         : { process_error: String(error).slice(0, 1000) };
-      check(await table().update(patch).eq("id", id), "record the processing result");
+      const row = check(await table().update(patch).eq("id", id).select("*").maybeSingle(), "record the processing result");
+      if (!row) throw new DatasetError(404, "Document not found.");
+      return row;
     },
 
     /** Remove a document: its stored file, and (by cascade) its passages. @returns the removed document */

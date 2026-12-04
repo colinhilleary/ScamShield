@@ -3,7 +3,7 @@
  * passages that look most like it, and answers in a fixed JSON shape. Any problem throws, and the scanner falls back
  * to the rules, so this never needs friendly error messages of its own.
  */
-import { candidateText, requestGemini } from '../gemini.js';
+import { generateJson } from '../gemini.js';
 
 export const LEVELS = ['low', 'medium', 'high'];
 const MAX_REASONS = 5;
@@ -55,10 +55,8 @@ const shorten = (value) => (typeof value === 'string' ? value.trim().slice(0, MA
  * @returns {(input: { text: string, passages: object[], linkFindings?: string[] }) =>
  *   Promise<{ level: string, summary: string, reasons: { reason: string, quote: string, sources: number[] }[] }>}
  */
-export function createGeminiJudge({ apiKey = process.env.GEMINI_API_KEY, model, fetchImpl = fetch, timeoutMs = 20_000 } = {}) {
+export function createGeminiJudge({ apiKey, model, fetchImpl, timeoutMs = 20_000 } = {}) {
   return async function judge({ text, passages, linkFindings = [] }) {
-    if (!apiKey?.trim()) throw new Error('GEMINI_API_KEY is not set');
-
     const parts = [
       { text: `The message to check:\n"""\n${text}\n"""` },
       { text: `Reference passages about scams (JSON data):\n${JSON.stringify(passages.map((passage) => ({
@@ -69,19 +67,11 @@ export function createGeminiJudge({ apiKey = process.env.GEMINI_API_KEY, model, 
       parts.push({ text: `Our automatic link check found:\n${linkFindings.map((finding) => `- ${finding}`).join('\n')}` });
     }
 
-    const response = await requestGemini({
+    const answer = await generateJson({
       systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
       contents: [{ role: 'user', parts }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        responseSchema: RESPONSE_SCHEMA,
-        temperature: 0.2,
-        maxOutputTokens: 1024,
-      },
-    }, { apiKey, model, fetchImpl, timeoutMs });
-    if (!response.ok) throw new Error(`Gemini answered ${response.status}`);
-
-    const answer = JSON.parse(candidateText(await response.json()) || 'null');
+      generationConfig: { temperature: 0.2, maxOutputTokens: 1024 },
+    }, { schema: RESPONSE_SCHEMA, apiKey, model, fetchImpl, timeoutMs });
     if (!LEVELS.includes(answer?.level)) throw new Error('Gemini gave no usable level');
     return {
       level: answer.level,

@@ -67,8 +67,7 @@ export function createKnowledgeBase({
 
   /** Keep the uploaded original, so the document can be reloaded or downloaded later. */
   function attachOriginal(document, ingestor, buffer) {
-    return catalog.attachFile(document.id, {
-      revision: document.revision,
+    return catalog.attachFile(document, {
       filename: ingestor.fileName,
       bytes: buffer,
       contentType: CONTENT_TYPES[path.extname(ingestor.fileName).toLowerCase()],
@@ -77,8 +76,8 @@ export function createKnowledgeBase({
 
   /** Record the result of processing, and return the document as the API shows it. */
   async function finish(documentId, result) {
-    await catalog.setProcessing(documentId, { chunkCount: result.chunks });
-    return { document: withStatus(await catalog.get(documentId)), chunks: result.chunks, cleaning: result.cleaning };
+    const document = await catalog.setProcessing(documentId, { chunkCount: result.chunks });
+    return { document: withStatus(document), chunks: result.chunks, cleaning: result.cleaning };
   }
 
   const kb = {
@@ -142,7 +141,7 @@ export function createKnowledgeBase({
           if (!document.source_url) throw new ReloadError("This document has no web address to read.");
           ingestor = makeWebIngestor(document.source_url, { title: document.title });
         } else {
-          const stored = await catalog.downloadFile(id);
+          const stored = await catalog.downloadFile(document);
           if (!stored) throw new ReloadError("Its original file wasn't stored. Upload it again.");
           ingestor = makeFileIngestor({ buffer: stored.bytes, fileName: stored.filename, title: document.title });
         }
@@ -185,8 +184,8 @@ export function createKnowledgeBase({
     },
 
     /** @returns {Promise<{ bytes: Buffer, filename: string } | null>} null if no file was stored */
-    downloadFile(id) {
-      return catalog.downloadFile(id);
+    async downloadFile(id) {
+      return catalog.downloadFile(await catalog.get(id));
     },
 
     /**

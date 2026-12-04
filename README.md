@@ -272,8 +272,9 @@ server/
     users.js          User creation and validation
     routes/           auth, chat, scanner, quiz, staff, documents
     supabase/client.js      the one Supabase client: key check, request timeout, plain-language errors
-    services/gemini.js       requestGemini()  the one Gemini request, shared by chat and scanner
-    services/chat.js         getChatReply()  Gemini call
+    services/gemini.js       generateText() / generateJson(): every Gemini call (key check, timeout, errors as
+                             GeminiError reasons). Chat and scanner use it; Gemini-written quiz questions will too.
+    services/chat.js         getChatReply()  the chat prompt, and its message for each GeminiError reason
     services/ragPipeline.js  retrieveDatasetContext()  embeds the question, searches the dataset
     services/dataset.js      the document catalog and the stored original files
     services/scanner.js      createScanner()  scam check: rules + links + Gemini (End User story 13)

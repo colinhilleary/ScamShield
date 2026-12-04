@@ -182,7 +182,7 @@ describe('createDatasetService', () => {
   describe('attachFile', () => {
     it('stores the file, records it, and bumps file_version and revision', async () => {
       const doc = await catalog.create({ title: 'Guide' });
-      const updated = await catalog.attachFile(doc.id, { revision: 1, filename: 'Guide.PDF', bytes: pdf(), contentType: 'application/pdf' });
+      const updated = await catalog.attachFile(doc, { filename: 'Guide.PDF', bytes: pdf(), contentType: 'application/pdf' });
 
       assert.equal(updated.file_version, 1);
       assert.equal(updated.revision, 2);
@@ -196,8 +196,8 @@ describe('createDatasetService', () => {
 
     it('removes the file it replaces', async () => {
       const doc = await catalog.create({ title: 'Guide' });
-      const first = await catalog.attachFile(doc.id, { revision: 1, filename: 'a.txt', bytes: Buffer.from('one') });
-      const second = await catalog.attachFile(doc.id, { revision: 2, filename: 'b.txt', bytes: Buffer.from('two') });
+      const first = await catalog.attachFile(doc, { filename: 'a.txt', bytes: Buffer.from('one') });
+      const second = await catalog.attachFile(first, { filename: 'b.txt', bytes: Buffer.from('two') });
       assert.equal(second.file_version, 2);
       assert.equal(fake.state.objects.has(`knowledge-files/${first.storage_path}`), false);
       assert.equal(fake.state.objects.has(`knowledge-files/${second.storage_path}`), true);
@@ -205,7 +205,7 @@ describe('createDatasetService', () => {
 
     it('rejects an empty file, a huge file and an unsafe name before storing anything', async () => {
       const doc = await catalog.create({ title: 'Guide' });
-      const attach = (file) => catalog.attachFile(doc.id, { revision: 1, ...file });
+      const attach = (file) => catalog.attachFile(doc, file);
       await assert.rejects(attach({ filename: 'a.txt', bytes: Buffer.alloc(0) }), (e) => e.status === 400);
       await assert.rejects(attach({ filename: 'a.txt', bytes: Buffer.alloc(25 * 1024 * 1024 + 1) }), (e) => e.status === 413);
       for (const filename of ['../a.txt', 'dir/a.txt', 'a\\b.txt', '', 'x'.repeat(201)]) {
@@ -214,10 +214,11 @@ describe('createDatasetService', () => {
       assert.equal(fake.state.uploads.length, 0);
     });
 
-    it('refuses a stale revision without storing the file', async () => {
+    it('refuses a document that changed since the caller read it, and keeps no file', async () => {
       const doc = await catalog.create({ title: 'Guide' });
-      await assert.rejects(catalog.attachFile(doc.id, { revision: 5, filename: 'a.txt', bytes: Buffer.from('x') }), (e) => e.status === 409);
-      assert.equal(fake.state.uploads.length, 0);
+      await catalog.update(doc.id, { title: 'Renamed', revision: 1 });
+      await assert.rejects(catalog.attachFile(doc, { filename: 'a.txt', bytes: Buffer.from('x') }), (e) => e.status === 409);
+      assert.equal(fake.state.objects.size, 0);
     });
 
     it('cleans up the stored file if the database rejects the record', async () => {
@@ -226,41 +227,41 @@ describe('createDatasetService', () => {
       const racing = createDatasetService({
         db: () => ({ ...fake, rpc: async (name, args) => fake.rpc(name, { ...args, p_expected_revision: args.p_expected_revision + 7 }) }),
       });
-      await assert.rejects(racing.attachFile(doc.id, { revision: 1, filename: 'a.txt', bytes: Buffer.from('x') }), (e) => e.status === 409);
+      await assert.rejects(racing.attachFile(doc, { filename: 'a.txt', bytes: Buffer.from('x') }), (e) => e.status === 409);
       assert.equal(fake.state.objects.size, 0);
     });
 
     it('reports a storage failure', async () => {
       const doc = await catalog.create({ title: 'Guide' });
       fake.state.failNext = { upload: { status: 500, message: 'boom' } };
-      await assert.rejects(catalog.attachFile(doc.id, { revision: 1, filename: 'a.txt', bytes: Buffer.from('x') }), SupabaseError);
+      await assert.rejects(catalog.attachFile(doc, { filename: 'a.txt', bytes: Buffer.from('x') }), SupabaseError);
     });
   });
 
   describe('downloadFile', () => {
     it('returns the stored bytes and original name', async () => {
       const doc = await catalog.create({ title: 'Guide' });
-      await catalog.attachFile(doc.id, { revision: 1, filename: 'notes.md', bytes: Buffer.from('# Hello') });
-      const stored = await catalog.downloadFile(doc.id);
+      const updated = await catalog.attachFile(doc, { filename: 'notes.md', bytes: Buffer.from('# Hello') });
+      const stored = await catalog.downloadFile(updated);
       assert.equal(stored.bytes.toString(), '# Hello');
       assert.equal(stored.filename, 'notes.md');
     });
 
     it('returns null when no file was stored, or the stored object is gone', async () => {
       const doc = await catalog.create({ title: 'Guide' });
-      assert.equal(await catalog.downloadFile(doc.id), null);
-      const updated = await catalog.attachFile(doc.id, { revision: 1, filename: 'a.txt', bytes: Buffer.from('x') });
+      assert.equal(await catalog.downloadFile(doc), null);
+      const updated = await catalog.attachFile(doc, { filename: 'a.txt', bytes: Buffer.from('x') });
       fake.state.objects.delete(`knowledge-files/${updated.storage_path}`);
-      assert.equal(await catalog.downloadFile(doc.id), null);
+      assert.equal(await catalog.downloadFile(updated), null);
     });
   });
 
   describe('setProcessing', () => {
-    it('records a success without changing the revision', async () => {
+    it('records a success without changing the revision, and returns the document', async () => {
       const doc = await catalog.create({ title: 'Guide' });
       await catalog.setProcessing(doc.id, { error: 'earlier failure' });
-      await catalog.setProcessing(doc.id, { chunkCount: 12 });
-      const stored = await catalog.get(doc.id);
+      const stored = await catalog.setProcessing(doc.id, { chunkCount: 12 });
+      assert.deepEqual(stored, await catalog.get(doc.id));
       assert.equal(stored.chunk_count, 12);
       assert.equal(stored.process_error, null);
       assert.ok(stored.processed_at);
@@ -275,11 +276,15 @@ describe('createDatasetService', () => {
       assert.equal(stored.process_error.length, 1000);
       assert.equal(stored.chunk_count, 4);
     });
+
+    it('reports a document that no longer exists', async () => {
+      await assert.rejects(catalog.setProcessing(99, { chunkCount: 1 }), (e) => e.status === 404);
+    });
   });
 
   it('removes a document and its stored file', async () => {
     const doc = await catalog.create({ title: 'Guide' });
-    const updated = await catalog.attachFile(doc.id, { revision: 1, filename: 'a.txt', bytes: Buffer.from('x') });
+    const updated = await catalog.attachFile(doc, { filename: 'a.txt', bytes: Buffer.from('x') });
     const removed = await catalog.remove(doc.id);
     assert.equal(removed.id, doc.id);
     assert.equal(fake.state.docs.length, 0);
@@ -290,8 +295,8 @@ describe('createDatasetService', () => {
   it('clears every document and every stored file, including files inside folders', async () => {
     const a = await catalog.create({ title: 'A' });
     const b = await catalog.create({ title: 'B' });
-    await catalog.attachFile(a.id, { revision: 1, filename: 'a.txt', bytes: Buffer.from('1') });
-    await catalog.attachFile(b.id, { revision: 1, filename: 'b.txt', bytes: Buffer.from('2') });
+    await catalog.attachFile(a, { filename: 'a.txt', bytes: Buffer.from('1') });
+    await catalog.attachFile(b, { filename: 'b.txt', bytes: Buffer.from('2') });
     await catalog.setProcessing(a.id, { chunkCount: 3 });
     await catalog.setProcessing(b.id, { chunkCount: 4 });
     fake.state.objects.set('knowledge-files/stray.pdf', Buffer.from('orphan')); // a file with no document
