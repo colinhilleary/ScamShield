@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { MAX_SCAN_TEXT } from '../../../shared/datasetLimits.js';
 import { redactSensitive } from '../../../shared/redact.js';
 import { api, errorMessage } from '../api.js';
 import SourceList from '../components/SourceList.jsx';
@@ -8,15 +9,14 @@ import { useTitle } from '../useTitle.js';
 
 // End User story 13. The server's answer is described in server/src/services/scanner.js.
 const LEVEL_NAMES = { high: 'High risk', medium: 'Be careful', low: 'Low risk' };
-const MAX_LENGTH = 10000;
-const FTC = 'https://reportfraud.ftc.gov/';
+const FTC_LINK = <a href="https://reportfraud.ftc.gov/" target="_blank" rel="noopener noreferrer">ReportFraud.ftc.gov</a>;
 
 const NEXT_STEPS = {
   high: [
     'Don’t reply, click any links or call any number in the message.',
     'Don’t pay, and don’t share codes, passwords or card numbers.',
     'If it names a company or agency, contact them yourself, using the number on your card, bill or their official website.',
-    <>Report it at <a href={FTC} target="_blank" rel="noopener noreferrer">ReportFraud.ftc.gov</a>, then delete it.</>,
+    <>Report it at {FTC_LINK}, then delete it.</>,
   ],
   medium: [
     'Don’t act on it yet. A real company will wait while you check.',
@@ -56,10 +56,10 @@ function MarkedMessage({ text, highlights }) {
   return <blockquote className="checked-message">{pieces}</blockquote>;
 }
 
-function Result({ result, checked, onAsk, onReset }) {
+function Result({ result, onAsk, onReset }) {
   const headingRef = useRef(null);
   useEffect(() => headingRef.current?.focus(), [result]);
-  const { level, label, summary, method, reasons, highlights, sources } = result;
+  const { text, level, label, summary, method, reasons, highlights, sources } = result;
 
   return (
     <section className={`result result-${level}`} aria-labelledby="result-heading">
@@ -92,7 +92,7 @@ function Result({ result, checked, onAsk, onReset }) {
       {highlights.length > 0 && (
         <>
           <h3>Where they are in the message</h3>
-          <MarkedMessage text={checked} highlights={highlights} />
+          <MarkedMessage text={text} highlights={highlights} />
         </>
       )}
 
@@ -104,7 +104,7 @@ function Result({ result, checked, onAsk, onReset }) {
         <summary>Already paid, clicked a link or shared something?</summary>
         <p>Act quickly. It’s not your fault, and the sooner you start, the more can be undone.</p>
         <ul>{ALREADY_ACTED.map((step, index) => <li key={index}>{step}</li>)}</ul>
-        <p>Then report what happened at <a href={FTC} target="_blank" rel="noopener noreferrer">ReportFraud.ftc.gov</a>.</p>
+        <p>Then report what happened at {FTC_LINK}.</p>
       </details>
 
       <SourceList sources={sources} />
@@ -123,7 +123,6 @@ export default function ScannerPage() {
   const textareaRef = useRef(null);
   const [text, setText] = useState('');
   const [result, setResult] = useState(null);
-  const [checked, setChecked] = useState(''); // the text the result is about (the server trims it the same way)
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
 
@@ -132,9 +131,7 @@ export default function ScannerPage() {
     setError('');
     setPending(true);
     try {
-      const answer = await api.post('/api/scan', { text });
-      setChecked(text.trim());
-      setResult(answer);
+      setResult(await api.post('/api/scan', { text }));
     } catch (e) {
       setResult(null);
       setError(errorMessage(e));
@@ -151,7 +148,7 @@ export default function ScannerPage() {
 
   function askInChat() {
     // The chat sends what it's given to Gemini, so take out card numbers and codes here too.
-    const quoted = redactSensitive(checked).replace(/\s+/g, ' ').slice(0, 1500);
+    const quoted = redactSensitive(result.text).replace(/\s+/g, ' ').slice(0, 1500);
     navigate('/chat', { state: { prefill: `I got this message. Is it a scam, and what should I do? "${quoted}"` } });
   }
 
@@ -172,7 +169,7 @@ export default function ScannerPage() {
               ref={textareaRef}
               id="scan-text"
               placeholder="Paste the whole message here, including who it’s from and any links."
-              maxLength={MAX_LENGTH}
+              maxLength={MAX_SCAN_TEXT}
               required
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -189,7 +186,7 @@ export default function ScannerPage() {
             </div>
           </form>
 
-          {result && <Result result={result} checked={checked} onAsk={askInChat} onReset={reset} />}
+          {result && <Result result={result} onAsk={askInChat} onReset={reset} />}
         </div>
 
         <aside className="scan-aside">

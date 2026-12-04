@@ -46,7 +46,7 @@ const overlaps = (a, b) => a && b && a.start < b.end && b.start < a.end;
 
 /** Turn reasons (each with an optional span) into the response: reasons, plus non-overlapping highlights. */
 function present(items) {
-  const reasons = items.map(({ text, quote, sources = [] }) => ({ text, quote: quote || '', sources }));
+  const reasons = items.map(({ text, quote, sources = [] }) => ({ text, quote, sources }));
   const highlights = [];
   items.forEach((item, index) => {
     if (item.span && !highlights.some((mark) => overlaps(mark, item.span))) {
@@ -56,28 +56,25 @@ function present(items) {
   return { reasons, highlights: highlights.sort((a, b) => a.start - b.start) };
 }
 
-const asItem = (signal) => ({ text: signal.reason, quote: signal.quote, span: { start: signal.start, end: signal.end } });
+// A plain-code signal as a reason; a signal's own start and end are its span.
+const asItem = (signal) => ({ text: signal.reason, quote: signal.quote, span: signal });
 
 /**
  * Build the check. The defaults use Gemini and the real knowledge base; pass `judge: null` to use the rules only.
- * @returns {(text: string) => Promise<{ level: string, label: string, summary: string, method: 'ai' | 'rules',
+ * `text` in the answer is the message that was checked; highlight offsets point into it.
+ * @returns {(text: string) => Promise<{ text: string, level: string, label: string, summary: string, method: 'ai' | 'rules',
  *   reasons: { text: string, quote: string, sources: number[] }[], highlights: { start: number, end: number, reason: number }[],
  *   sources: object[] }>}
  */
 export function createScanner({ judge = createGeminiJudge(), retrieve = createRetriever() } = {}) {
   return async function analyzeText(text) {
-    const ruleSignals = findRuleSignals(text);
     const linkSignals = findLinkSignals(text);
-    const allSignals = [...ruleSignals, ...linkSignals];
+    const allSignals = [...findRuleSignals(text), ...linkSignals].sort((a, b) => a.start - b.start);
 
-    const rulesOnly = (summary = '') => ({
-      level: ruleLevel(allSignals),
-      label: LEVEL_LABELS[ruleLevel(allSignals)],
-      summary,
-      method: 'rules',
-      sources: [],
-      ...present([...allSignals].sort((a, b) => a.start - b.start).map(asItem)),
-    });
+    const rulesOnly = () => {
+      const level = ruleLevel(allSignals);
+      return { text, level, label: LEVEL_LABELS[level], summary: '', method: 'rules', sources: [], ...present(allSignals.map(asItem)) };
+    };
     if (!judge) return rulesOnly();
 
     try {
@@ -87,14 +84,14 @@ export function createScanner({ judge = createGeminiJudge(), retrieve = createRe
       const verdict = await judge({ text: redacted, passages, linkFindings: linkSignals.map((signal) => signal.reason) });
 
       const known = new Set(sources.map((source) => source.number));
-      const linkSpans = linkSignals.map((signal) => ({ start: signal.start, end: signal.end }));
       const aiItems = verdict.reasons
         .map((item) => ({ text: item.reason, quote: item.quote, sources: (item.sources ?? []).filter((n) => known.has(n)), span: locate(text, item.quote) }))
         // The link check explains a link more exactly than the AI can, so it replaces the AI's reason about the same link.
-        .filter((item) => !linkSpans.some((span) => overlaps(span, item.span)));
+        .filter((item) => !linkSignals.some((signal) => overlaps(signal, item.span)));
 
       const level = higher(verdict.level, ruleFloor(allSignals));
       return {
+        text,
         level,
         label: LEVEL_LABELS[level],
         summary: verdict.summary,

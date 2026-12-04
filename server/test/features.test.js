@@ -4,6 +4,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { createDemoUsers } from '../src/demoUsers.js';
 import { MAX_HISTORY_MESSAGES, MAX_HISTORY_TEXT_LENGTH } from '../src/routes/chat.js';
 import { ROLES } from '../src/roles.js';
+import { createScanner } from '../src/services/scanner.js';
 import { startTestServer } from './helpers.js';
 
 describe('chat', () => {
@@ -158,13 +159,17 @@ describe('scanner', () => {
 
   it('uses the AI judgment when it is available', async () => {
     const ai = await startTestServer({
-      scanJudge: async () => ({ level: 'medium', summary: 'Be careful with this one.', reasons: [{ reason: 'Odd request.', quote: 'lunch', sources: [] }] }),
+      scanAnalyze: createScanner({
+        retrieve: async () => ({ passages: [], status: 'not_configured' }),
+        judge: async () => ({ level: 'medium', summary: 'Be careful with this one.', reasons: [{ reason: 'Odd request.', quote: 'lunch', sources: [] }] }),
+      }),
     });
     try {
       const res = await ai.client().post('/api/scan', { text: 'See you at lunch on Tuesday.' });
       assert.equal(res.body.method, 'ai');
       assert.equal(res.body.level, 'medium');
       assert.equal(res.body.summary, 'Be careful with this one.');
+      assert.equal(res.body.text, 'See you at lunch on Tuesday.');
       assert.deepEqual(res.body.highlights, [{ start: 11, end: 16, reason: 0 }]);
     } finally {
       await ai.close();

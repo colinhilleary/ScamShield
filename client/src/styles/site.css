@@ -215,7 +215,6 @@ fieldset { min-width: 0; }
 .result-level { background: var(--tone-tint); }
 .result ul { padding-left: var(--s5); }
 .result li { margin-bottom: var(--s2); }
-.result h3 { margin: var(--s5) 0 var(--s2); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
 .result h2:focus { outline: none; }
 .result-summary { font-size: var(--text-lg); }
 .reason-list { list-style: none; padding: 0; margin: 0; }
@@ -272,7 +271,8 @@ mark.flag { padding: 1px 2px; border-radius: 2px; background: var(--tone-tint); 
 @media (prefers-reduced-motion: reduce) { .typing span { animation: none; opacity: 0.7; } }
 
 .source-list { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); }
-.source-list h3 { margin: 0 0 var(--s2); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
+.source-list h3, .result h3 { margin: 0 0 var(--s2); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
+.result > h3 { margin-top: var(--s5); } /* the result's own section labels; the Sources label has its own spacing */
 .source-list ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
 .source-list li { display: flex; gap: var(--s3); align-items: baseline; font-size: var(--text-sm); }
 .source-list .cite { flex: none; vertical-align: baseline; font-size: 0.8rem; }

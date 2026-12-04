@@ -28,6 +28,8 @@ const BRANDS = {
   coinbase: { name: 'Coinbase', domains: ['coinbase.com'] },
 };
 
+const BRAND_LIST = Object.entries(BRANDS);
+
 const SHORTENERS = new Set([
   'bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'ow.ly', 'is.gd', 'cutt.ly', 'rb.gy', 'shorturl.at', 'tiny.cc',
   't.ly', 's.id', 'rebrand.ly', 'buff.ly',
@@ -60,7 +62,7 @@ function unmask(text) {
 function impersonatedBrand(host) {
   const domain = registeredDomain(host);
   const words = unmask(host).split(/[.-]/);
-  for (const [key, brand] of Object.entries(BRANDS)) {
+  for (const [key, brand] of BRAND_LIST) {
     if (brand.domains.includes(domain)) continue;
     const named = words.some((word) => word === key || (key.length >= 5 && word.includes(key)));
     if (named) return brand.name;
@@ -70,13 +72,13 @@ function impersonatedBrand(host) {
 
 /** What's wrong with one link, if anything: [id, strength, reason]. The most serious problem wins. */
 function checkLink(host) {
-  const domain = registeredDomain(host);
   if (host.split('.').some((label) => label.startsWith('xn--'))) {
     return ['punycode-link', 'strong', 'This link uses look-alike letters from another alphabet to copy a real web address.'];
   }
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
     return ['ip-link', 'strong', 'This link goes to a bare number address instead of a company website. Real companies don’t do this.'];
   }
+  const domain = registeredDomain(host);
   const brand = impersonatedBrand(host);
   if (brand) {
     return ['lookalike-link', 'strong', `This link looks like ${brand}, but it goes to ${domain}, which isn’t ${brand}’s website.`];
@@ -84,8 +86,9 @@ function checkLink(host) {
   if (SHORTENERS.has(domain)) {
     return ['short-link', 'weak', 'This is a shortened link, which hides where it really goes.'];
   }
-  if (UNUSUAL_ENDINGS.has(host.split('.').at(-1))) {
-    return ['unusual-ending', 'weak', `This link goes to a web address ending in “.${host.split('.').at(-1)}”, which scam texts often use.`];
+  const ending = host.split('.').at(-1);
+  if (UNUSUAL_ENDINGS.has(ending)) {
+    return ['unusual-ending', 'weak', `This link goes to a web address ending in “.${ending}”, which scam texts often use.`];
   }
   return null;
 }

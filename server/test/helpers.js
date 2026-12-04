@@ -1,4 +1,5 @@
 import { createApp } from '../src/app.js';
+import { createScanner } from '../src/services/scanner.js';
 import { openDb } from '../src/db.js';
 import { createUser } from '../src/users.js';
 
@@ -14,7 +15,7 @@ export async function startTestServer(options = {}) {
   const app = createApp({
     db, authLimit: { windowMs: 60_000, max: 1000 }, chatReply, chatRetrieve,
     // The scam check uses its rules only, with no Gemini call and no search.
-    scanJudge: null, scanRetrieve: chatRetrieve,
+    scanAnalyze: createScanner({ judge: null, retrieve: chatRetrieve }),
     ...options,
   });
   const server = await new Promise((resolve) => {

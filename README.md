@@ -291,7 +291,7 @@ client/
     auth/             AuthContext (current user)
     styles/site.css   Design tokens (colour, type, spacing; light + dark) and shared classes. Fonts are
                       self-hosted from npm: Public Sans (body) and Source Serif 4 (headings)
-shared/               Code used by both client and server: dataset limits, redaction
+shared/               Code used by both client and server: limits (datasetLimits.js), redaction
 ```
 
 | Area | Purpose | Handout stories |
@@ -313,7 +313,7 @@ sign-up validation returns `{ "errors": { "field": ["message"] } }`.
 | `POST /api/auth/signup`, `/login`, `/logout` | anyone | Accounts (sign-up always makes an End User) |
 | `POST /api/chat/send` `{message, history?}` | anyone | Chatbot reply, plus `sources`, `answerType` and `retrievalStatus`. `history` is the earlier conversation, oldest first: `[{role: "user" \| "assistant", text}]` (the server keeps the last 10, each trimmed to 4,000 characters) |
 | `GET /api/sources/:id/file` | anyone | Download the original file of a cited document (only while it is switched on) |
-| `POST /api/scan` `{text}` | anyone | `{level, label, summary, method, reasons: [{text, quote, sources}], highlights: [{start, end, reason}], sources}`. `level` is `low`, `medium` or `high`; `method` is `ai` or `rules`; `highlights` are character offsets into the trimmed text, pointing at `reasons[reason]` |
+| `POST /api/scan` `{text}` | anyone | `{text, level, label, summary, method, reasons: [{text, quote, sources}], highlights: [{start, end, reason}], sources}`. `level` is `low`, `medium` or `high`; `method` is `ai` or `rules`; `highlights` are character offsets into the returned `text` (the trimmed message), pointing at `reasons[reason]` |
 | `GET /api/quiz/questions`, `POST /api/quiz/submit` `{answers}` | anyone | Quiz (answers aren't sent until you submit) |
 | `GET /api/dev` | Developer | Developer stories |
 | `GET /api/documents` | Developer, Administrator | Every document with its status |
