@@ -203,6 +203,20 @@ the earlier turns (`shared/redact.js`) before they reach Gemini or the dataset s
 **Citations.** Each source under an answer is a link: a web page opens in a new tab, and a file is downloaded
 from `/api/sources/:id/file` (no login needed, only for documents that are switched on).
 
+**Accuracy check (Developer story 9).** `server/test/fixtures/chatQuestions.js` holds known questions answered by
+the documents in `server/docs/samples/`, plus off-topic and safety questions. `npm run eval:chat` asks each one
+through the same steps as the chat and checks two things separately:
+
+- **Retrieval:** an on-topic question must find its expected document; an off-topic one must find nothing.
+- **Answer:** it must contain the key facts listed for the question and cite the expected source as `[n]`;
+  an off-topic answer must not cite anything.
+
+It prints `ok` or `MISS` per question with the reason, then the totals per kind, and exits with 1 if any
+question missed. It needs Gemini and Supabase, with the sample documents ingested and switched on, and waits 4 s
+between questions (set `CHAT_EVAL_DELAY_MS`). `npm test` checks the scoring itself offline
+(`server/test/accuracy.test.js`). Run it after changing the prompt, `MIN_SIMILARITY` or the dataset, and add a
+question whenever the chat gets one wrong.
+
 ### Check a Message (End User story 13)
 
 `POST /api/scan` checks a pasted message in four steps (`server/src/services/scanner.js`):
