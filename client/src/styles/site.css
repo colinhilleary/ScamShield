@@ -313,6 +313,7 @@ mark.flag { padding: 1px 2px; border-radius: 2px; background: var(--tone-tint); 
 .data-table th { color: var(--ink-soft); font-weight: 700; }
 .data-table caption { text-align: left; padding-bottom: var(--s2); }
 .data-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.data-table .log-failed { color: var(--alert); font-weight: 700; }
 .data-table .help { margin-top: var(--s1); }
 .stat-row { display: flex; flex-wrap: wrap; gap: var(--s5) var(--s7); margin-bottom: var(--s4); }
 .stat strong { display: block; font-family: var(--font-display); font-size: var(--text-2xl); line-height: 1.1; }
