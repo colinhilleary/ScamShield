@@ -310,7 +310,7 @@ shared/               Code used by both client and server: limits (datasetLimits
 | Check a Message | Paste a message or upload a screenshot, get a scam-likelihood result with highlighted warning signs and next steps | 13 |
 | Quiz | Scam aptitude quiz. Questions are in `server/src/seed/quizQuestions.js` | 14 |
 | `/dev` | Developer-only: story list and the dataset (add files and links, manage documents) | 5-9 |
-| `/dashboard` | Administrator-only: reload / remove / clear the dataset (11); performance and usage logs are stubs | 10-12 |
+| `/dashboard` | Administrator-only: reload / remove / clear the dataset (11); usage logs: questions per day, average response time, failed answers, and each question by user ID with a short summary (personal details removed, never the full text) | 10-12 |
 
 ## API
 

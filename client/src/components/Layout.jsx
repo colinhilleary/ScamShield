@@ -28,7 +28,7 @@ export default function Layout() {
             {user ? (
               <>
                 <span>
-                  Signed in as <strong>{user.username}</strong> <span className="role-badge">{user.roleLabel}</span>
+                  Signed in as <strong>{user.username}</strong> ({user.roleLabel})
                 </span>
                 <button type="button" className="linklike" onClick={handleLogout}>Log out</button>
               </>
@@ -66,15 +66,15 @@ export default function Layout() {
             <h2>Think you've been scammed?</h2>
             <ol className="help-steps">
               <li>
-                <strong>Stop all contact.</strong>
+                <strong>Stop all contact.</strong>{' '}
                 <span>Don't send more money, gift cards or codes, even if they threaten you.</span>
               </li>
               <li>
-                <strong>Call your bank.</strong>
+                <strong>Call your bank.</strong>{' '}
                 <span>Use the number on the back of your card, not one the caller gave you.</span>
               </li>
               <li>
-                <strong>Report it.</strong>
+                <strong>Report it.</strong>{' '}
                 <span>
                   Tell the FTC at{' '}
                   <a href="https://reportfraud.ftc.gov/" target="_blank" rel="noopener noreferrer">ReportFraud.ftc.gov</a>.

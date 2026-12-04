@@ -43,21 +43,24 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
     const previousQuestion = history.findLast((turn) => turn.role === 'user')?.text;
     const retrievalQuery = previousQuestion ? `${previousQuestion}\n${message}` : message;
 
-    // Usage log (Administrator story 12): time every valid question, including ones that fail.
+    // Usage log (Administrator stories 10 and 12): time every valid question and record whether it failed.
     const started = performance.now();
+    let httpStatus = 500; // stays 500 if something crashes
     try {
       const context = await retrieve(retrievalQuery);
       const { passages, sources } = numberSources(context.passages);
       // Greetings and general questions still reach Gemini when retrieval has no match.
       const answer = await reply(message, { passages, history });
+      httpStatus = 200;
       res.json({ reply: answer, sources,
         answerType: sources.length ? 'with_sources' : 'general',
         retrievalStatus: context.status });
     } catch (error) {
       if (!(error instanceof ChatError)) throw error;
+      httpStatus = error.status;
       res.status(error.status).json({ error: error.message });
     } finally {
-      logChatQuery(db, { userId: req.user?.id ?? null, responseMs: performance.now() - started });
+      logChatQuery(db, { userId: req.user?.id ?? null, responseMs: performance.now() - started, httpStatus, question: message });
     }
   });
 

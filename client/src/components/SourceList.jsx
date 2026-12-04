@@ -27,7 +27,7 @@ export default function SourceList({ sources }) {
       <h3>Sources</h3>
       <ol>
         {sources.map((source) => (
-          <li key={source.id}><span className="cite">{source.number}</span><SourceLink source={source} /></li>
+          <li key={source.id}><span className="cite">[{source.number}]</span><SourceLink source={source} /></li>
         ))}
       </ol>
     </div>

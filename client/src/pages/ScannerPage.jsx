@@ -9,7 +9,6 @@ import { useScreenshotReader } from '../screenshot.js';
 import { useTitle } from '../useTitle.js';
 
 // End User story 13. The server's answer is described in server/src/services/scanner.js.
-const LEVEL_NAMES = { high: 'High risk', medium: 'Be careful', low: 'Low risk' };
 const FTC_LINK = <a href="https://reportfraud.ftc.gov/" target="_blank" rel="noopener noreferrer">ReportFraud.ftc.gov</a>;
 
 const NEXT_STEPS = {
@@ -64,7 +63,6 @@ function Result({ result, onAsk, onReset }) {
 
   return (
     <section className={`result result-${level}`} aria-labelledby="result-heading">
-      <span className="result-level">{LEVEL_NAMES[level]}</span>
       <h2 id="result-heading" ref={headingRef} tabIndex={-1}>{label}</h2>
       {summary && <p className="result-summary">{summary}</p>}
       {method === 'rules' && (
@@ -77,10 +75,10 @@ function Result({ result, onAsk, onReset }) {
           <ol className="reason-list">
             {reasons.map((reason, index) => (
               <li key={index}>
-                <span className="reason-number" aria-hidden="true">{index + 1}</span>
+                <span className="reason-number" aria-hidden="true">{index + 1}.</span>
                 <span>
                   {reason.text}
-                  {reason.sources.map((n) => <span key={n} className="cite" title={`Source ${n}`}>{n}</span>)}
+                  {reason.sources.length > 0 && <> <span className="cite">[{reason.sources.join(', ')}]</span></>}
                 </span>
               </li>
             ))}
@@ -201,7 +199,7 @@ export default function ScannerPage() {
             <textarea
               ref={textareaRef}
               id="scan-text"
-              placeholder="Paste the whole message here, including who it’s from and any links."
+              placeholder="Paste the whole message here, including who it’s from and any links…"
               maxLength={MAX_SCAN_TEXT}
               required
               value={text}
