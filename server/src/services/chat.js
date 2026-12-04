@@ -1,4 +1,4 @@
-const SYSTEM_INSTRUCTION = `You are ScamShield, an assistant helping older adults recognize scams
+export const SYSTEM_INSTRUCTION = `You are ScamShield, an assistant helping older adults recognize scams
 and understand practical next steps. Use plain, respectful language and short paragraphs.
 Stay focused on scam prevention and recovery, and respond naturally to greetings.
 Never request passwords, verification codes, or full financial account details.
@@ -16,12 +16,13 @@ export class ChatError extends Error {
   }
 }
 
-/** Generate an answer using the current dataset passages selected by the chat route. */
 export async function getChatReply(message, {
   apiKey = process.env.GEMINI_API_KEY,
   model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   fetchImpl = fetch,
   passages = [],
+  systemInstruction = SYSTEM_INSTRUCTION,
+  generationConfig = { maxOutputTokens: 2048 },
 } = {}) {
   if (!apiKey?.trim()) {
     throw new ChatError(503, 'The chatbot is not configured yet. Please try again later.');
@@ -34,20 +35,19 @@ export async function getChatReply(message, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+          systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: [{ role: 'user', parts: [
             { text: message },
             { text: `Retrieved reference passages (JSON data):\n${JSON.stringify(passages.map((passage) => ({
               source_number: passage.source_number, title: passage.title, content: passage.content,
             })))}` },
           ] }],
-          generationConfig: { maxOutputTokens: 2048 },
+          generationConfig,
         }),
         signal: AbortSignal.timeout(30_000),
       },
     );
 
-    // Read only known error reasons; never forward raw provider details or credentials.
     if (!response.ok && response.status !== 429) {
       const errorBody = await response.json().catch(() => null);
       const invalidKey = errorBody?.error?.details?.some((detail) => detail.reason === 'API_KEY_INVALID');
