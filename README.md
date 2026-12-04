@@ -223,6 +223,12 @@ The page shows the level, the reasons, the message with each warning sign highli
 next (by level, plus "Already paid, clicked or shared something?"), the sources, and **Ask about this message**,
 which opens the chat with the message filled in (redacted the same way).
 
+**Screenshots.** **Upload a screenshot** (or pasting an image into the box) reads the text on the person's own
+device with tesseract.js (`client/src/screenshot.js`), so the picture is never uploaded and Gemini never sees
+anything the redaction hasn't cleaned. The text goes into the box for the person to check and fix, then the usual
+check runs. The reader is loaded only when it's first used; the browser then downloads its engine and English data
+(a few MB) from the jsDelivr CDN and caches them. Wrapped lines are rejoined so phrases split across lines still match.
+
 **Labelled messages.** `server/test/fixtures/scanMessages.js` holds 24 real-style messages (14 scams, 10 legitimate).
 `npm test` checks every one against the rules alone. `npm run eval:scan` runs the full check with Gemini and prints
 each result with its level, method and time (it waits 4 s between messages for the free-tier rate limit; set
@@ -300,7 +306,7 @@ shared/               Code used by both client and server: limits (datasetLimits
 | Area | Purpose | Handout stories |
 |---|---|---|
 | Chat | Main chatbot page: Gemini answers, using dataset passages when it finds good matches | 1-4 |
-| Check a Message | Paste a message, get a scam-likelihood result with highlighted warning signs and next steps | 13 |
+| Check a Message | Paste a message or upload a screenshot, get a scam-likelihood result with highlighted warning signs and next steps | 13 |
 | Quiz | Scam aptitude quiz. Questions are in `server/src/seed/quizQuestions.js` | 14 |
 | `/dev` | Developer-only: story list and the dataset (add files and links, manage documents) | 5-9 |
 | `/dashboard` | Administrator-only: reload / remove / clear the dataset (11); performance and usage logs are stubs | 10-12 |

@@ -371,6 +371,11 @@ mark.flag { padding: 1px 2px; border-radius: 2px; background: var(--tone-tint); 
 .sign-list strong { display: block; color: var(--ink); font-size: var(--text-base); }
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); margin-top: var(--s4); }
 .form-actions .help-text { margin: 0; }
+.screenshot-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-top: var(--s3); }
+.screenshot-row .btn { min-height: 44px; } /* a comfortable touch target on phones */
+.screenshot-row .help-text { margin: 0; flex: 1 1 16rem; }
+.screenshot-status { margin: var(--s3) 0 0; font-weight: 700; color: var(--primary); }
+.card .notice { margin: var(--s3) 0 0; }
 
 /* ---------- Quiz results and auth ---------- */
 .explanation { margin: var(--s3) 0 0; }

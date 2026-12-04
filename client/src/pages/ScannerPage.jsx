@@ -5,6 +5,7 @@ import { MAX_SCAN_TEXT } from '../../../shared/datasetLimits.js';
 import { redactSensitive } from '../../../shared/redact.js';
 import { api, errorMessage } from '../api.js';
 import SourceList from '../components/SourceList.jsx';
+import { useScreenshotReader } from '../screenshot.js';
 import { useTitle } from '../useTitle.js';
 
 // End User story 13. The server's answer is described in server/src/services/scanner.js.
@@ -121,14 +122,44 @@ export default function ScannerPage() {
   useTitle('Check a Message');
   const navigate = useNavigate();
   const textareaRef = useRef(null);
+  const imageInputRef = useRef(null);
   const [text, setText] = useState('');
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [fromScreenshot, setFromScreenshot] = useState(false);
+  const screenshot = useScreenshotReader();
+
+  /** Put a screenshot's text in the box for the person to check and fix before checking it. */
+  async function readScreenshotIntoBox(file) {
+    setError('');
+    const read = await screenshot.read(file);
+    if (read === null) return;
+    setText(read);
+    setFromScreenshot(true);
+    setResult(null);
+    textareaRef.current?.focus();
+  }
+
+  function handleImagePicked(event) {
+    const [file] = event.target.files;
+    event.target.value = ''; // so picking the same file again still reads it
+    if (file) readScreenshotIntoBox(file);
+  }
+
+  // A screenshot pasted into the box (Ctrl+V / Cmd+V) is read too, instead of being ignored.
+  function handlePaste(event) {
+    const image = [...event.clipboardData.files].find((file) => file.type.startsWith('image/'));
+    if (!image) return;
+    event.preventDefault();
+    readScreenshotIntoBox(image);
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
     setError('');
+    setFromScreenshot(false);
+    screenshot.clearError();
     setPending(true);
     try {
       setResult(await api.post('/api/scan', { text }));
@@ -142,6 +173,7 @@ export default function ScannerPage() {
 
   function reset() {
     setText('');
+    setFromScreenshot(false);
     setResult(null);
     textareaRef.current?.focus();
   }
@@ -157,7 +189,8 @@ export default function ScannerPage() {
       <div className="page-intro">
         <h1>Check a Message</h1>
         <p className="lead">
-          Got a suspicious email, text or letter? Paste it below and we’ll point out the warning signs.
+          Got a suspicious email, text or letter? Paste it below, or upload a screenshot, and we’ll point out the
+          warning signs.
         </p>
       </div>
 
@@ -173,10 +206,35 @@ export default function ScannerPage() {
               required
               value={text}
               onChange={(e) => setText(e.target.value)}
+              onPaste={handlePaste}
+              readOnly={screenshot.reading}
             />
-            {error && <p className="feedback feedback-wrong" role="alert">{error}</p>}
+
+            <div className="screenshot-row">
+              <input ref={imageInputRef} type="file" accept="image/*" hidden onChange={handleImagePicked} />
+              <button type="button" className="btn btn-secondary btn-small" disabled={screenshot.reading || pending}
+                onClick={() => imageInputRef.current?.click()}>
+                Upload a screenshot
+              </button>
+              <span className="help-text">
+                A phone screenshot or a photo of a letter. It’s read on this device and never uploaded.
+              </span>
+            </div>
+            {screenshot.reading && (
+              <p className="screenshot-status" role="status">
+                {screenshot.progress === null ? 'Getting the screenshot reader ready…' : `Reading your screenshot… ${screenshot.progress}%`}
+              </p>
+            )}
+            {fromScreenshot && !screenshot.reading && (
+              <p className="notice">
+                We read this text from your screenshot. Check it matches the message and fix any mistakes, then press
+                Check this message.
+              </p>
+            )}
+
+            {(error || screenshot.error) && <p className="feedback feedback-wrong" role="alert">{error || screenshot.error}</p>}
             <div className="form-actions">
-              <button type="submit" className="btn" disabled={pending}>
+              <button type="submit" className="btn" disabled={pending || screenshot.reading}>
                 {pending ? 'Checking…' : 'Check this message'}
               </button>
               <span className="help-text">
