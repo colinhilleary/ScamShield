@@ -1,3 +1,5 @@
+import { candidateText, requestGemini } from './gemini.js';
+
 const SYSTEM_INSTRUCTION = `You are ScamShield, an assistant helping older adults recognize scams
 and understand practical next steps. Use plain, respectful language and short paragraphs.
 Stay focused on scam prevention and recovery, and respond naturally to greetings.
@@ -42,7 +44,7 @@ function buildContents(history, questionParts) {
  */
 export async function getChatReply(message, {
   apiKey = process.env.GEMINI_API_KEY,
-  model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+  model,
   fetchImpl = fetch,
   passages = [],
   history = [],
@@ -52,24 +54,16 @@ export async function getChatReply(message, {
   }
 
   try {
-    const response = await fetchImpl(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
-          contents: buildContents(history, [
-            { text: message },
-            { text: `Retrieved reference passages (JSON data):\n${JSON.stringify(passages.map((passage) => ({
-              source_number: passage.source_number, title: passage.title, content: passage.content,
-            })))}` },
-          ]),
-          generationConfig: { maxOutputTokens: 2048 },
-        }),
-        signal: AbortSignal.timeout(30_000),
-      },
-    );
+    const response = await requestGemini({
+      systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+      contents: buildContents(history, [
+        { text: message },
+        { text: `Retrieved reference passages (JSON data):\n${JSON.stringify(passages.map((passage) => ({
+          source_number: passage.source_number, title: passage.title, content: passage.content,
+        })))}` },
+      ]),
+      generationConfig: { maxOutputTokens: 2048 },
+    }, { apiKey, model, fetchImpl });
 
     // Read only known error reasons; never forward raw provider details or credentials.
     if (!response.ok && response.status !== 429) {
@@ -86,12 +80,8 @@ export async function getChatReply(message, {
     if (response.status === 429) {
       throw new ChatError(503, 'The chatbot is busy or its usage limit was reached. Please try again later.');
     }
-    const data = await response.json();
-    const candidate = data.candidates?.[0];
-    const reply = candidate?.content?.parts
-      ?.filter((part) => typeof part.text === 'string' && !part.thought)
-      .map((part) => part.text).join('\n').trim();
-    if (!reply || candidate.finishReason !== 'STOP') {
+    const reply = candidateText(await response.json());
+    if (!reply) {
       throw new ChatError(502, 'The chatbot could not produce a complete answer. Please try rephrasing your question.');
     }
     return reply;

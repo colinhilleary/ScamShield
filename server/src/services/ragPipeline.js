@@ -63,4 +63,19 @@ export function createRetriever({
   };
 }
 
+/** Give each knowledge-base source one number, shared by all of its passages, for the [n] citations. */
+export function numberSources(retrieved) {
+  const sources = [];
+  const passages = retrieved.map((passage) => {
+    let source = sources.find((item) => item.id === passage.source_key);
+    if (!source) {
+      source = { id: passage.source_key, number: sources.length + 1, title: passage.title,
+        source_url: passage.source_url, document_id: passage.document_id };
+      sources.push(source);
+    }
+    return { ...passage, source_number: source.number };
+  });
+  return { passages, sources };
+}
+
 export const retrieveDatasetContext = createRetriever();

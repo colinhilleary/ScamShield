@@ -150,17 +150,38 @@ describe('scanner', () => {
       text: 'URGENT: pay with a gift card or your account is suspended. Verify your account now.',
     });
     assert.equal(res.body.level, 'high');
-    assert.ok(res.body.reasons.some((r) => r.includes('gift card')));
+    assert.equal(res.body.label, 'Very likely a scam');
+    assert.equal(res.body.method, 'rules');
+    assert.ok(res.body.reasons.some((r) => /gift card/i.test(r.quote)));
+    assert.equal(res.body.highlights.length, res.body.reasons.length);
+  });
+
+  it('uses the AI judgment when it is available', async () => {
+    const ai = await startTestServer({
+      scanJudge: async () => ({ level: 'medium', summary: 'Be careful with this one.', reasons: [{ reason: 'Odd request.', quote: 'lunch', sources: [] }] }),
+    });
+    try {
+      const res = await ai.client().post('/api/scan', { text: 'See you at lunch on Tuesday.' });
+      assert.equal(res.body.method, 'ai');
+      assert.equal(res.body.level, 'medium');
+      assert.equal(res.body.summary, 'Be careful with this one.');
+      assert.deepEqual(res.body.highlights, [{ start: 11, end: 16, reason: 0 }]);
+    } finally {
+      await ai.close();
+    }
   });
 
   it('finds no warning signs in ordinary text', async () => {
     const res = await t.client().post('/api/scan', { text: 'See you at lunch on Tuesday.' });
     assert.equal(res.body.level, 'low');
     assert.deepEqual(res.body.reasons, []);
+    assert.deepEqual(res.body.highlights, []);
   });
 
   it('requires some text', async () => {
     assert.equal((await t.client().post('/api/scan', { text: '' })).status, 400);
+    assert.equal((await t.client().post('/api/scan', { text: 42 })).status, 400);
+    assert.equal((await t.client().post('/api/scan', { text: 'x'.repeat(10_001) })).status, 400);
   });
 });
 

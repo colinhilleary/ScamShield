@@ -215,7 +215,18 @@ fieldset { min-width: 0; }
 .result-level { background: var(--tone-tint); }
 .result ul { padding-left: var(--s5); }
 .result li { margin-bottom: var(--s2); }
-.result-next { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); color: var(--ink-soft); }
+.result h3 { margin: var(--s5) 0 var(--s2); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
+.result h2:focus { outline: none; }
+.result-summary { font-size: var(--text-lg); }
+.reason-list { list-style: none; padding: 0; margin: 0; }
+.reason-list li { display: flex; gap: var(--s3); align-items: baseline; }
+.reason-number, .checked-message sup { flex: none; display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; border-radius: 999px; background: var(--tone); color: var(--surface); font-size: 0.8rem; font-weight: 700; line-height: 1; }
+.checked-message { margin: 0; padding: var(--s3) var(--s4); max-height: 22rem; overflow: auto; border-left: 4px solid var(--line); border-radius: var(--r-sm); background: var(--paper); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+mark.flag { padding: 1px 2px; border-radius: 2px; background: var(--tone-tint); color: inherit; box-shadow: inset 0 -2px 0 var(--tone); }
+.checked-message sup { display: inline-grid; min-width: 1.4em; height: 1.4em; margin-left: 3px; font-size: 0.7rem; vertical-align: 0.4em; }
+.already-acted { margin-top: var(--s3); padding: var(--s2) var(--s4); border: 1px solid var(--line); border-radius: var(--r-md); }
+.already-acted summary { cursor: pointer; font-weight: 700; padding: var(--s2) 0; }
+.result-actions { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--line); }
 
 /* ---------- Chat ---------- */
 /* Phones: title, then the conversation, then the starters. Wide screens: title and starters beside the conversation. */
@@ -260,11 +271,11 @@ fieldset { min-width: 0; }
 @keyframes typing { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .typing span { animation: none; opacity: 0.7; } }
 
-.chat-sources { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); }
-.chat-sources h3 { margin: 0 0 var(--s2); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
-.chat-sources ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
-.chat-sources li { display: flex; gap: var(--s3); align-items: baseline; font-size: var(--text-sm); }
-.chat-sources .cite { flex: none; vertical-align: baseline; font-size: 0.8rem; }
+.source-list { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.source-list h3 { margin: 0 0 var(--s2); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
+.source-list ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.source-list li { display: flex; gap: var(--s3); align-items: baseline; font-size: var(--text-sm); }
+.source-list .cite { flex: none; vertical-align: baseline; font-size: 0.8rem; }
 .source-kind { display: block; color: var(--ink-soft); font-size: 0.8rem; }
 
 .chat-form { display: flex; gap: var(--s3); padding: var(--s4); border-top: 1px solid var(--line); background: var(--paper); }
