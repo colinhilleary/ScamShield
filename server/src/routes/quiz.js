@@ -2,18 +2,17 @@ import { Router } from 'express';
 
 export function quizRoutes({ db }) {
   const router = Router();
+  const listQuestions = db.prepare('SELECT id, scenario FROM quiz_questions ORDER BY position, id');
+  const listAnswers = db.prepare('SELECT id, scenario, is_scam, explanation FROM quiz_questions ORDER BY position, id');
 
   // Questions go out without the answers, so they can't be read from the network tab.
   router.get('/questions', (_req, res) => {
-    const questions = db.prepare('SELECT id, scenario FROM quiz_questions ORDER BY position, id').all();
-    res.json({ questions });
+    res.json({ questions: listQuestions.all() });
   });
 
   router.post('/submit', (req, res) => {
     const answers = req.body?.answers && typeof req.body.answers === 'object' ? req.body.answers : {};
-    const rows = db
-      .prepare('SELECT id, scenario, is_scam, explanation FROM quiz_questions ORDER BY position, id')
-      .all();
+    const rows = listAnswers.all();
 
     let score = 0;
     const results = rows.map((row) => {

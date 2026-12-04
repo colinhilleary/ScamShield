@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
 import { createDemoUsers } from '../src/demoUsers.js';
-import { MAX_HISTORY_MESSAGES, MAX_HISTORY_TEXT_LENGTH } from '../src/routes/chat.js';
+import { MAX_HISTORY_MESSAGES, MAX_HISTORY_TEXT_LENGTH } from '../../shared/datasetLimits.js';
 import { ROLES } from '../src/roles.js';
 import { createScanner } from '../src/services/scanner.js';
 import { startTestServer } from './helpers.js';

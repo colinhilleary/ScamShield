@@ -8,12 +8,13 @@ import path from "node:path";
 
 import { MAX_DOCUMENT_NOTES, MAX_FILE_BYTES, MAX_FILE_MB } from "../../../shared/datasetLimits.js";
 import { DatasetError } from "../errors.js";
-import { check, getClient, isConfigured, SupabaseError } from "../supabase/client.js";
+import { check, getClient, SupabaseError } from "../supabase/client.js";
 
 export const FILES_BUCKET = "knowledge-files";
 const TABLE = "scamshield_dataset_documents";
 const PAGE_SIZE = 500;
 const EDITABLE_FIELDS = ["title", "source_url", "category", "description", "enabled"];
+const ACCEPTED_FIELDS = [...EDITABLE_FIELDS, "revision"];
 
 /**
  * Check a document's editable settings and fill in defaults. `current` is the stored document, so an
@@ -21,7 +22,7 @@ const EDITABLE_FIELDS = ["title", "source_url", "category", "description", "enab
  */
 export function validateMetadata(body, current = {}) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new DatasetError(400, "Provide document details.");
-  if (Object.keys(body).some((key) => ![...EDITABLE_FIELDS, "revision"].includes(key))) {
+  if (Object.keys(body).some((key) => !ACCEPTED_FIELDS.includes(key))) {
     throw new DatasetError(400, "Only the title, web address, category, notes and the included switch can be edited.");
   }
   const metadata = { title: "", source_url: "", category: "", description: "", enabled: true, ...current, ...body };
@@ -118,8 +119,6 @@ export function createDatasetService({ db = getClient } = {}) {
   }
 
   return {
-    backend: "supabase",
-    isConfigured: () => isConfigured(),
     get,
     getByKey,
     create,
@@ -253,10 +252,8 @@ export async function findSetupProblem(db = getClient, { timeoutMs = 10_000 } = 
   const inspect = (async () => {
     try {
       const client = db();
-      const catalog = await client.from(TABLE).select("id, source_key, chunk_count").limit(1);
-      if (catalog.error) check(catalog, "read the dataset catalog");
-      const chunks = await client.from("knowledge_chunks").select("document_id").limit(1);
-      if (chunks.error) check(chunks, "read the knowledge base");
+      check(await client.from(TABLE).select("id, source_key, chunk_count").limit(1), "read the dataset catalog");
+      check(await client.from("knowledge_chunks").select("document_id").limit(1), "read the knowledge base");
       return null;
     } catch (error) {
       return error instanceof SupabaseError ? error.message : `Could not check Supabase: ${error.message}`;

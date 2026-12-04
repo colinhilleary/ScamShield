@@ -5,6 +5,7 @@ import { api, errorMessage } from '../api.js';
 import { cleaningSummary } from '../cleaning.js';
 import { formatDate, plural } from '../format.js';
 import { useDatasetFile } from '../hooks.js';
+import DocumentTitle from './DocumentTitle.jsx';
 import FormField from './FormField.jsx';
 
 /** The settings of a document that can be edited, as the API wants them back. */
@@ -99,7 +100,7 @@ export default function DocumentCard({ document: doc, onChanged }) {
   return (
     <li className="card">
       <div className="dataset-heading">
-        <h3>{doc.source_type === 'url' && doc.source_url ? <a href={doc.source_url} target="_blank" rel="noopener noreferrer">{doc.title}</a> : doc.title}</h3>
+        <h3><DocumentTitle document={doc} /></h3>
         <label className="document-status choice" title="Whether the chatbot may use this document">
           <input type="checkbox" checked={doc.enabled} disabled={disabled} onChange={toggle} aria-label={`Let the chatbot use ${doc.title}`} />
           {doc.enabled ? 'Used by the chatbot' : 'Switched off'}

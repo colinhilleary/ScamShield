@@ -45,8 +45,7 @@ export default function AddDocumentForm({ onAdded }) {
         data.append('enabled', String(form.enabled));
         response = await api.upload('/api/documents/upload', data);
       } else {
-        const { url, title, category, description, enabled } = form;
-        response = await api.post('/api/documents/url', { url, title, category, description, enabled });
+        response = await api.post('/api/documents/url', form); // form holds exactly url, title, category, description, enabled
       }
       setResult(response);
       setForm(EMPTY);

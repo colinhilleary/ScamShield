@@ -19,7 +19,7 @@ import path from "node:path";
 import express from "express";
 import multer from "multer"; // parses multipart/form-data (file uploads)
 
-import { MAX_FILE_BYTES } from "../../../shared/datasetLimits.js";
+import { CLEAR_CONFIRMATION, MAX_FILE_BYTES } from "../../../shared/datasetLimits.js";
 import { requireRole } from "../auth.js";
 import { CONTENT_TYPES } from "../ingestion/knowledgeBase.js";
 import { FileIngestor } from "../ingestion/FileIngestor.js";
@@ -27,7 +27,6 @@ import { WebPageIngestor } from "../ingestion/WebPageIngestor.js";
 import { ROLES } from "../roles.js";
 import { BadRequest, documentErrorHandler } from "./documentErrors.js";
 
-export const CLEAR_CONFIRMATION = "CLEAR";
 
 // memoryStorage keeps the upload as a Buffer in req.file.buffer; nothing is written to disk
 const upload = multer({
@@ -38,9 +37,6 @@ const upload = multer({
     cb(new BadRequest("Only .pdf, .txt and .md files are supported."));
   },
 });
-
-// Wrap an async handler so errors reach the error handler
-export const handle = (fn) => (req, res, next) => fn(req, res).catch(next);
 
 /** Reads a positive whole-number :id into req.documentId, or answers 400. */
 export function parseDocumentId(req, _res, next, id) {
@@ -64,6 +60,17 @@ const text = (value) => (typeof value === "string" && value.trim() ? value.trim(
 // Multipart forms send "true"/"false" strings; JSON sends real booleans.
 const flag = (value) => (value === undefined ? undefined : !(value === false || value === "false"));
 
+/** A web address from the request, checked; a malformed or disallowed one is a 400 with the reason. */
+function validUrl(raw) {
+  const url = raw.trim();
+  try {
+    WebPageIngestor.normalizeUrl(url);
+  } catch (err) {
+    throw new BadRequest(err.message);
+  }
+  return url;
+}
+
 /** The optional settings a new document can come with. */
 function settings(body = {}) {
   return { title: text(body.title), category: text(body.category), description: text(body.description), enabled: flag(body.enabled) };
@@ -81,83 +88,73 @@ export function documentRoutes({ knowledge }) {
 
   router.param("id", parseDocumentId);
 
-  router.get("/", handle(async (_req, res) => {
+  router.get("/", async (_req, res) => {
     res.json({ documents: await knowledge.list() });
-  }));
+  });
 
-  router.post("/upload", upload.single("file"), handle(async (req, res) => {
+  router.post("/upload", upload.single("file"), async (req, res) => {
     res.status(201).json(await knowledge.addFile({ ...requireFile(req), ...settings(req.body) }));
-  }));
+  });
 
-  router.post("/url", handle(async (req, res) => {
+  router.post("/url", async (req, res) => {
     const { url } = req.body ?? {};
     if (typeof url !== "string" || !url.trim()) throw new BadRequest('Send JSON like { "url": "https://..." }.');
-    try {
-      WebPageIngestor.normalizeUrl(url.trim());
-    } catch (err) {
-      throw new BadRequest(err.message); // malformed or disallowed web address
-    }
-    res.status(201).json(await knowledge.addUrl({ url: url.trim(), ...settings(req.body) }));
-  }));
+    res.status(201).json(await knowledge.addUrl({ url: validUrl(url), ...settings(req.body) }));
+  });
 
   // Developer story 7: preview cleaning. Accepts a file (multipart), or JSON with a web address or pasted text.
-  router.post("/preview", upload.single("file"), handle(async (req, res) => {
+  router.post("/preview", upload.single("file"), async (req, res) => {
     if (req.file) {
       return res.json(await knowledge.preview({ file: { buffer: req.file.buffer, fileName: req.file.originalname } }));
     }
     const { url, text, format } = req.body ?? {};
     if (typeof url === "string" && url.trim()) {
-      try {
-        WebPageIngestor.normalizeUrl(url.trim());
-      } catch (err) {
-        throw new BadRequest(err.message); // malformed or disallowed web address
-      }
-      return res.json(await knowledge.preview({ url: url.trim() }));
+      return res.json(await knowledge.preview({ url: validUrl(url) }));
     }
     if (typeof text === "string" && text.trim()) {
       return res.json(await knowledge.preview({ text, format: format === "markdown" ? "markdown" : "text" }));
     }
     throw new BadRequest("Send a file, a web address, or some text to preview.");
-  }));
+  });
 
-  router.post("/reload", handle(async (_req, res) => {
+  router.post("/reload", async (_req, res) => {
     res.json({ results: await knowledge.reloadAll() });
-  }));
+  });
 
-  router.post("/clear", requireRole(ROLES.ADMINISTRATOR), handle(async (req, res) => {
+  router.post("/clear", requireRole(ROLES.ADMINISTRATOR), async (req, res) => {
     if (req.body?.confirm !== CLEAR_CONFIRMATION) {
       throw new BadRequest(`To clear the dataset, send { "confirm": "${CLEAR_CONFIRMATION}" }.`);
     }
     res.json(await knowledge.clearAll());
-  }));
+  });
 
-  router.get("/:id", handle(async (req, res) => {
+  router.get("/:id", async (req, res) => {
     res.json({ document: await knowledge.get(req.documentId) });
-  }));
+  });
 
-  router.patch("/:id", handle(async (req, res) => {
+  router.patch("/:id", async (req, res) => {
     res.json({ document: await knowledge.update(req.documentId, req.body) });
-  }));
+  });
 
-  router.delete("/:id", handle(async (req, res) => {
+  router.delete("/:id", async (req, res) => {
     res.json(await knowledge.remove(req.documentId));
-  }));
+  });
 
-  router.post("/:id/file", upload.single("file"), handle(async (req, res) => {
+  router.post("/:id/file", upload.single("file"), async (req, res) => {
     const revision = Number(req.body?.revision);
     if (!Number.isSafeInteger(revision) || revision < 1) throw new BadRequest("Include the document revision.");
     res.json(await knowledge.replaceFile(req.documentId, { ...requireFile(req), revision }));
-  }));
+  });
 
-  router.post("/:id/reload", handle(async (req, res) => {
+  router.post("/:id/reload", async (req, res) => {
     res.json(await knowledge.reload(req.documentId));
-  }));
+  });
 
-  router.get("/:id/file", handle(async (req, res) => {
+  router.get("/:id/file", async (req, res) => {
     const stored = await knowledge.downloadFile(req.documentId);
     if (!stored) return res.status(404).json({ error: "No file has been stored for this document." });
     sendStoredFile(res, stored);
-  }));
+  });
 
   router.use(documentErrorHandler);
   return router;

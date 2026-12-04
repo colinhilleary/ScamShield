@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
+import { MAX_CHAT_MESSAGE, MAX_HISTORY_MESSAGES, MAX_HISTORY_TEXT_LENGTH } from '../../../shared/datasetLimits.js';
 import { api, errorMessage } from '../api.js';
 import RichText from '../components/RichText.jsx';
 import SourceList from '../components/SourceList.jsx';
@@ -23,17 +24,15 @@ const GENERAL_ANSWER_REASONS = {
   unavailable: 'our reference library is busy right now',
 };
 
-// The server keeps only this much of the conversation (MAX_HISTORY_* in server/src/routes/chat.js), so don't send
+// The server keeps only this much of the conversation, so don't send
 // more: a long chat would otherwise outgrow the request size limit.
-const HISTORY_MESSAGES = 10;
-const HISTORY_TEXT_LENGTH = 4000;
 
 /** The earlier conversation the server gives Gemini: real questions and answers, not the greeting, errors or "Thinking…". */
 function historyOf(messages) {
   return messages
     .filter((m) => m.id !== 0 && !m.pending && !m.failed)
-    .slice(-HISTORY_MESSAGES)
-    .map((m) => ({ role: m.who === 'user' ? 'user' : 'assistant', text: m.text.slice(0, HISTORY_TEXT_LENGTH) }));
+    .slice(-MAX_HISTORY_MESSAGES)
+    .map((m) => ({ role: m.who === 'user' ? 'user' : 'assistant', text: m.text.slice(0, MAX_HISTORY_TEXT_LENGTH) }));
 }
 
 function Message({ message }) {
@@ -140,7 +139,7 @@ export default function ChatPage() {
             id="chat-input"
             type="text"
             placeholder="Type your question here…"
-            maxLength={2000}
+            maxLength={MAX_CHAT_MESSAGE}
             required
             value={input}
             onChange={(e) => setInput(e.target.value)}

@@ -1,15 +1,13 @@
 import { Router } from 'express';
 
+import { MAX_CHAT_MESSAGE, MAX_HISTORY_MESSAGES, MAX_HISTORY_TEXT_LENGTH } from '../../../shared/datasetLimits.js';
 import { redactSensitive } from '../../../shared/redact.js';
 import { ChatError, getChatReply } from '../services/chat.js';
 import { numberSources, retrieveDatasetContext } from '../services/ragPipeline.js';
 import { logChatQuery } from '../usageLogs.js';
 
-const MAX_MESSAGE_LENGTH = 2000;
 // Conversation memory: the client sends the earlier turns with each question. Only the most recent
-// turns are kept, and each is trimmed, so a long conversation can't grow the Gemini request without limit.
-export const MAX_HISTORY_MESSAGES = 10;
-export const MAX_HISTORY_TEXT_LENGTH = 4000;
+// turns are kept (MAX_HISTORY_*), and each is trimmed, so a long conversation can't grow the Gemini request without limit.
 const HISTORY_ROLES = ['user', 'assistant'];
 
 class BadHistory extends Error {}
@@ -31,7 +29,7 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
   router.post('/send', async (req, res) => {
     const typed = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     if (!typed) return res.status(400).json({ error: 'Please type a message.' });
-    if (typed.length > MAX_MESSAGE_LENGTH) return res.status(400).json({ error: 'That message is too long.' });
+    if (typed.length > MAX_CHAT_MESSAGE) return res.status(400).json({ error: 'That message is too long.' });
     // Card numbers, ID numbers and codes never reach Gemini or the search; the chat doesn't need them.
     const message = redactSensitive(typed);
     let history;

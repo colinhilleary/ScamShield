@@ -71,6 +71,13 @@ function noteExample(report, rule, line) {
   if (list.length < 3 && !list.includes(line)) list.push(line);
 }
 
+/** Count a line a rule removed, keeping it as an example. Returns false, so a filter can `return drop(...)`. */
+function drop(report, rule, line) {
+  report[rule] += 1;
+  noteExample(report, rule, line);
+  return false;
+}
+
 function normalizeCharacters(text, report) {
   report.specialCharacters += (text.match(SPECIAL_CHARACTERS) ?? []).length + (text.match(HIDDEN_CHARACTERS) ?? []).length;
   // NFKC turns ligatures into plain letters and non-breaking spaces into spaces.
@@ -114,16 +121,8 @@ function removeHeadersAndPageNumbers(pages, report) {
     return lines.filter((line, i) => {
       if (!edges.has(i)) return true;
       const text = line.trim();
-      if (repeated.has(signature(line))) {
-        report.repeatedHeaders += 1;
-        noteExample(report, "repeatedHeaders", text);
-        return false;
-      }
-      if (PAGE_NUMBER.test(text)) {
-        report.pageNumbers += 1;
-        noteExample(report, "pageNumbers", text);
-        return false;
-      }
+      if (repeated.has(signature(line))) return drop(report, "repeatedHeaders", text);
+      if (PAGE_NUMBER.test(text)) return drop(report, "pageNumbers", text);
       return true;
     });
   });
@@ -133,9 +132,7 @@ function removeHeadersAndPageNumbers(pages, report) {
 function removeContents(lines, report) {
   const kept = lines.filter((line) => {
     if (!CONTENTS_LINE.test(line.trim())) return true;
-    report.contentsLines += 1;
-    noteExample(report, "contentsLines", line.trim());
-    return false;
+    return drop(report, "contentsLines", line.trim());
   });
   const removedHere = lines.length - kept.length;
   if (removedHere < 3) return kept;
@@ -156,9 +153,7 @@ function removeDuplicateLines(lines, report) {
   return lines.filter((line, i) => {
     const key = line.trim().toLowerCase();
     if (!key || key.length > 80 || lastIndex.get(key) === i) return true;
-    report.duplicateLines += 1;
-    noteExample(report, "duplicateLines", line.trim());
-    return false;
+    return drop(report, "duplicateLines", line.trim());
   });
 }
 
@@ -316,10 +311,8 @@ export function selectPassages(chunks, report) {
     return true;
   });
   const meaningful = unique.filter((piece) => piece.content.length >= MIN_PASSAGE_CHARS && wordCount(piece.content) >= MIN_PASSAGE_WORDS);
-  if (!meaningful.length) {
-    report.passagesTooShort += Math.max(0, unique.length - 1);
-    return unique.slice(0, 1);
-  }
-  report.passagesTooShort += unique.length - meaningful.length;
-  return meaningful;
+  // If every passage is short, keep the first rather than nothing.
+  const kept = meaningful.length ? meaningful : unique.slice(0, 1);
+  report.passagesTooShort += unique.length - kept.length;
+  return kept;
 }

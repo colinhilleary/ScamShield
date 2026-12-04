@@ -5,7 +5,7 @@
 import path from "node:path";
 
 import { DatasetError } from "../errors.js";
-import { createDatasetService } from "../services/dataset.js";
+import { checkRevision, createDatasetService } from "../services/dataset.js";
 import { SupabaseError } from "../supabase/client.js";
 import { embed as defaultEmbed, EmbeddingError } from "./embedder.js";
 import { FileIngestor } from "./FileIngestor.js";
@@ -122,7 +122,7 @@ export function createKnowledgeBase({
     async replaceFile(id, { buffer, fileName, revision }) {
       const document = await catalog.get(id);
       if (document.source_type === "url") throw new DatasetError(400, "A web page has no file to replace.");
-      if (revision !== document.revision) throw new DatasetError(409, "This document changed. Reload it before saving again.");
+      checkRevision(revision, document);
 
       const ingestor = makeFileIngestor({ buffer, fileName, title: document.title });
       const result = await run(ingestor, id);
