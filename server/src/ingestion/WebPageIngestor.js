@@ -18,6 +18,9 @@ const CONTENT_ROOTS = ["article", "main", "[role=main]", "#content", ".content",
 // Block elements whose text we keep, so paragraphs stay separate
 const BLOCKS = "h1, h2, h3, h4, p, li, blockquote, td";
 
+/** The page couldn't be fetched as HTML (an error status, or not a web page). */
+export class PageFetchError extends Error {}
+
 export class WebPageIngestor extends Ingestor {
   sourceType = "web_scrape";
 
@@ -84,11 +87,11 @@ export class WebPageIngestor extends Ingestor {
     });
 
     if (!response.ok) {
-      throw new Error(`Fetching ${this.url} failed with status ${response.status}`);
+      throw new PageFetchError(`Fetching ${this.url} failed with status ${response.status}`);
     }
     const contentType = response.headers.get("content-type") || "";
     if (!contentType.includes("text/html")) {
-      throw new Error(`Expected an HTML page but got "${contentType}"`);
+      throw new PageFetchError(`Expected an HTML page but got "${contentType}"`);
     }
 
     return this.parse(await response.text());

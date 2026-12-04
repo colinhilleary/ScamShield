@@ -18,7 +18,7 @@ function fakeKnowledge() {
       if (!DOCUMENTS[id]) throw new DatasetError(404, 'Document not found.');
       return DOCUMENTS[id];
     },
-    async downloadFile(id) {
+    async downloadFile({ id }) {
       return id === 3 ? null : { bytes: Buffer.from('Stored text.'), filename: 'money smart.txt' };
     },
   };

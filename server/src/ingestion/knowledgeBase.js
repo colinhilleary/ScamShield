@@ -5,7 +5,7 @@
 import path from "node:path";
 
 import { DatasetError } from "../errors.js";
-import { createDatasetService } from "../services/dataset.js";
+import { checkRevision, createDatasetService } from "../services/dataset.js";
 import { SupabaseError } from "../supabase/client.js";
 import { embed as defaultEmbed, EmbeddingError } from "./embedder.js";
 import { FileIngestor } from "./FileIngestor.js";
@@ -67,8 +67,7 @@ export function createKnowledgeBase({
 
   /** Keep the uploaded original, so the document can be reloaded or downloaded later. */
   function attachOriginal(document, ingestor, buffer) {
-    return catalog.attachFile(document.id, {
-      revision: document.revision,
+    return catalog.attachFile(document, {
       filename: ingestor.fileName,
       bytes: buffer,
       contentType: CONTENT_TYPES[path.extname(ingestor.fileName).toLowerCase()],
@@ -77,8 +76,28 @@ export function createKnowledgeBase({
 
   /** Record the result of processing, and return the document as the API shows it. */
   async function finish(documentId, result) {
-    await catalog.setProcessing(documentId, { chunkCount: result.chunks });
-    return { document: withStatus(await catalog.get(documentId)), chunks: result.chunks, cleaning: result.cleaning };
+    const document = await catalog.setProcessing(documentId, { chunkCount: result.chunks });
+    return { document: withStatus(document), chunks: result.chunks, cleaning: result.cleaning };
+  }
+
+  /** Reload a document from its original (see kb.reload), given the stored row. */
+  async function reloadDocument(document) {
+    const { id } = document;
+    try {
+      let ingestor;
+      if (document.source_type === "url") {
+        if (!document.source_url) throw new ReloadError("This document has no web address to read.");
+        ingestor = makeWebIngestor(document.source_url, { title: document.title });
+      } else {
+        const stored = await catalog.downloadFile(document);
+        if (!stored) throw new ReloadError("Its original file wasn't stored. Upload it again.");
+        ingestor = makeFileIngestor({ buffer: stored.bytes, fileName: stored.filename, title: document.title });
+      }
+      return await finish(id, await run(ingestor, id));
+    } catch (error) {
+      await catalog.setProcessing(id, { error: error.message }).catch(() => {});
+      throw error;
+    }
   }
 
   const kb = {
@@ -122,7 +141,7 @@ export function createKnowledgeBase({
     async replaceFile(id, { buffer, fileName, revision }) {
       const document = await catalog.get(id);
       if (document.source_type === "url") throw new DatasetError(400, "A web page has no file to replace.");
-      if (revision !== document.revision) throw new DatasetError(409, "This document changed. Reload it before saving again.");
+      checkRevision(revision, document);
 
       const ingestor = makeFileIngestor({ buffer, fileName, title: document.title });
       const result = await run(ingestor, id);
@@ -135,22 +154,7 @@ export function createKnowledgeBase({
      * If that fails the existing passages are left alone and the failure is shown on the document.
      */
     async reload(id) {
-      const document = await catalog.get(id);
-      try {
-        let ingestor;
-        if (document.source_type === "url") {
-          if (!document.source_url) throw new ReloadError("This document has no web address to read.");
-          ingestor = makeWebIngestor(document.source_url, { title: document.title });
-        } else {
-          const stored = await catalog.downloadFile(id);
-          if (!stored) throw new ReloadError("Its original file wasn't stored. Upload it again.");
-          ingestor = makeFileIngestor({ buffer: stored.bytes, fileName: stored.filename, title: document.title });
-        }
-        return await finish(id, await run(ingestor, id));
-      } catch (error) {
-        await catalog.setProcessing(id, { error: error.message }).catch(() => {});
-        throw error;
-      }
+      return reloadDocument(await catalog.get(id));
     },
 
     /**
@@ -163,7 +167,7 @@ export function createKnowledgeBase({
       const results = [];
       for (const document of await catalog.list()) {
         try {
-          const { chunks: count } = await kb.reload(document.id);
+          const { chunks: count } = await reloadDocument(document);
           results.push({ id: document.id, title: document.title, ok: true, chunks: count });
         } catch (error) {
           if (error instanceof SupabaseError || error instanceof EmbeddingError) throw error;
@@ -184,9 +188,12 @@ export function createKnowledgeBase({
       return catalog.clear();
     },
 
-    /** @returns {Promise<{ bytes: Buffer, filename: string } | null>} null if no file was stored */
-    downloadFile(id) {
-      return catalog.downloadFile(id);
+    /**
+     * The stored original of a document the caller has already looked up (with get).
+     * @returns {Promise<{ bytes: Buffer, filename: string } | null>} null if no file was stored
+     */
+    downloadFile(document) {
+      return catalog.downloadFile(document);
     },
 
     /**

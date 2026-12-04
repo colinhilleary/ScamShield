@@ -7,7 +7,9 @@ import { UPLOAD_HEADER_VALUE } from '../src/app.js';
 import { DatasetError } from '../src/errors.js';
 import { EmbeddingError } from '../src/ingestion/embedder.js';
 import { ReloadError } from '../src/ingestion/knowledgeBase.js';
+import { NoTextError } from '../src/ingestion/pipeline.js';
 import { UnreadableSourceError } from '../src/ingestion/preprocess.js';
+import { PageFetchError } from '../src/ingestion/WebPageIngestor.js';
 import { ROLES } from '../src/roles.js';
 import { SupabaseError } from '../src/supabase/client.js';
 import { startTestServer } from './helpers.js';
@@ -363,14 +365,19 @@ describe('documents API errors', () => {
   });
 
   it('says a source had no readable text', async () => {
-    const res = await failing(new Error('No text could be extracted from this source'), (c) => c.post('/api/documents/url', { url: 'https://example.org/a' }));
+    const res = await failing(new NoTextError(), (c) => c.post('/api/documents/url', { url: 'https://example.org/a' }));
     assert.equal(res.status, 422);
     assert.match(res.body.error, /Scanned/);
   });
 
   it('says a web page could not be read', async () => {
-    for (const message of ['Fetching https://example.org/a failed with status 404', 'Expected an HTML page but got "application/pdf"', 'fetch failed']) {
-      const res = await failing(new Error(message), (c) => c.post('/api/documents/url', { url: 'https://example.org/a' }));
+    for (const error of [
+      new PageFetchError('Fetching https://example.org/a failed with status 404'),
+      new PageFetchError('Expected an HTML page but got "application/pdf"'),
+      new Error('fetch failed'),
+    ]) {
+      const { message } = error;
+      const res = await failing(error, (c) => c.post('/api/documents/url', { url: 'https://example.org/a' }));
       assert.equal(res.status, 502, message);
       assert.match(res.body.error, /Could not read that page/);
     }
