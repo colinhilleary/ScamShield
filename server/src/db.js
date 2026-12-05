@@ -29,7 +29,7 @@ const SCHEMA = `
     position    INTEGER NOT NULL DEFAULT 0
   );
 
-
+  -- Administrator story 12: one row per chat question. The question text itself is not stored.
   CREATE TABLE IF NOT EXISTS chat_logs (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at       INTEGER NOT NULL,
@@ -38,7 +38,8 @@ const SCHEMA = `
     http_status      INTEGER NOT NULL,
     retrieval_status TEXT,
     source_count     INTEGER NOT NULL DEFAULT 0,
-    message_length   INTEGER NOT NULL
+    message_length   INTEGER NOT NULL,
+    intent           TEXT
   );
   CREATE INDEX IF NOT EXISTS chat_logs_created_at ON chat_logs (created_at);
 
@@ -55,12 +56,23 @@ function seedQuizQuestions(db) {
   });
 }
 
-/** Open (and create, if needed) the SQLite database. Pass ':memory:' for tests. */
+const ADDED_COLUMNS = [
+  ['chat_logs', 'intent', 'TEXT'],
+];
+
+function addMissingColumns(db) {
+  for (const [table, column, type] of ADDED_COLUMNS) {
+    const exists = db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(column);
+    if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
+}
+
 export function openDb(file = ':memory:') {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  addMissingColumns(db);
   seedQuizQuestions(db);
   return db;
 }

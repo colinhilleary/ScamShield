@@ -11,11 +11,10 @@ const SUGGESTIONS = [
 
 const GREETING = "Hello! I'm here to help you stay safe from scams. What would you like to know?";
 
-// Why an answer is general guidance, by the server's retrievalStatus (see server/src/services/ragPipeline.js).
-// 'connected' means the search ran but nothing matched well enough.
 const GENERAL_ANSWER_REASONS = {
   not_configured: 'Dataset retrieval is not connected',
   unavailable: 'Dataset search is temporarily unavailable',
+  skipped: 'This type of request does not use the dataset',
 };
 
 export default function ChatPage() {
@@ -49,16 +48,18 @@ export default function ChatPage() {
     let sources = [];
     let answerType;
     let retrievalStatus;
+    let intentLabel;
     try {
       const data = await api.post('/api/chat/send', { message: question });
       reply = data.reply;
       sources = data.sources || [];
       answerType = data.answerType;
       retrievalStatus = data.retrievalStatus;
+      intentLabel = data.intentLabel;
     } catch (error) {
       reply = errorMessage(error);
     }
-    setMessages((all) => all.map((m) => (m.id === replyId ? { ...m, text: reply, sources, answerType, retrievalStatus } : m)));
+    setMessages((all) => all.map((m) => (m.id === replyId ? { ...m, text: reply, sources, answerType, retrievalStatus, intentLabel } : m)));
     setSending(false);
     inputRef.current?.focus();
   }
@@ -88,6 +89,7 @@ export default function ChatPage() {
       <div ref={windowRef} className="chat-window" role="log" aria-live="polite" aria-label="Conversation">
         {messages.map((m) => (
           <div key={m.id} className={`msg msg-${m.who}`}>
+            {m.intentLabel && m.intentLabel !== 'General' && <p className="answer-label">{m.intentLabel}</p>}
             {m.answerType === 'general' && <p className="answer-label">General guidance · {GENERAL_ANSWER_REASONS[m.retrievalStatus] ?? 'No matching dataset source'}</p>}
             {m.text}
             {m.sources?.length > 0 && (

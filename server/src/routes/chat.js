@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
-import { ChatError, getChatReply } from '../services/chat.js';
+import { buildPrompt, classifyQuestion } from '../prompts/intents.js';
+import { ChatError, getChatReply, SYSTEM_INSTRUCTION } from '../services/chat.js';
 import { retrieveDatasetContext } from '../services/ragPipeline.js';
 import { logChatQuery } from '../usageLogs.js';
 
@@ -14,14 +15,14 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
     if (!message) return res.status(400).json({ error: 'Please type a message.' });
     if (message.length > MAX_MESSAGE_LENGTH) return res.status(400).json({ error: 'That message is too long.' });
 
-    // Usage log (Administrator story 12): time every valid question, including ones that fail.
     const started = performance.now();
     let httpStatus = 500;
     let retrievalStatus = null;
-    // One numbered source per knowledge-base source, shared by all of its passages.
+    const { intent } = classifyQuestion(message);
+    const prompt = buildPrompt(intent, SYSTEM_INSTRUCTION);
     const sources = [];
     try {
-      const context = await retrieve(message);
+      const context = prompt.useRetrieval ? await retrieve(message) : { passages: [], status: 'skipped' };
       retrievalStatus = context.status;
       const passages = context.passages.map((passage) => {
         let source = sources.find((item) => item.id === passage.source_key);
@@ -33,12 +34,12 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
         return { ...passage, source_number: source.number };
       });
       try {
-        // Greetings and general questions still reach Gemini when retrieval has no match.
-        const answer = await reply(message, { passages });
+        const answer = await reply(message, { passages, systemInstruction: prompt.systemInstruction,
+          generationConfig: prompt.generationConfig });
         httpStatus = 200;
         res.json({ reply: answer, sources,
           answerType: sources.length ? 'with_sources' : 'general',
-          retrievalStatus: context.status });
+          retrievalStatus: context.status, intent: prompt.intent, intentLabel: prompt.label });
       } catch (error) {
         if (!(error instanceof ChatError)) throw error;
         httpStatus = error.status;
@@ -50,6 +51,7 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
         responseMs: performance.now() - started,
         httpStatus,
         retrievalStatus,
+        intent: prompt.intent,
         sourceCount: sources.length,
         messageLength: message.length,
       });
