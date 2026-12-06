@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import { requireRole } from '../auth.js';
 import { ROLES } from '../roles.js';
+import { SupabaseError } from '../supabase/client.js';
 import { getUsageLogs } from '../usageLogs.js';
 
 // Developer user stories (handout #5-9). Add a `path` once a feature page exists.
@@ -15,7 +16,7 @@ const DEVELOPER_STORIES = [
 
 // Administrator user stories (handout #10-12).
 const ADMIN_STORIES = [
-  { number: 10, title: 'Monitor system performance (latency, failures)' },
+  { number: 10, title: 'Monitor system performance (latency, failures)', path: '/dashboard#system-performance' },
   { number: 11, title: "Manually clear or reload the chatbot's knowledge base", path: '/dashboard#knowledge-base' },
   { number: 12, title: 'View basic usage logs (queries, timestamps, response times)', path: '/dashboard#usage-logs' }
 ];
@@ -27,10 +28,19 @@ export function developerRoutes() {
   return router;
 }
 
-export function dashboardRoutes({ db }) {
+export function dashboardRoutes({ db, performanceStore }) {
   const router = Router();
   router.use(requireRole(ROLES.ADMINISTRATOR));
   router.get('/', (_req, res) => res.json({ stories: ADMIN_STORIES }));
+  router.get('/performance', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      res.json(await performanceStore.summarize({ days: req.query.days }));
+    } catch (error) {
+      if (!(error instanceof SupabaseError)) throw error;
+      res.status(error.status).json({ error: error.message });
+    }
+  });
   // Administrator story 12: usage logs. ?days= picks the window (getUsageLogs keeps it to 1-90, default 7).
   router.get('/logs', (req, res) => res.json(getUsageLogs(db, { days: req.query.days })));
   return router;

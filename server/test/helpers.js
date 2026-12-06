@@ -20,10 +20,12 @@ export async function startTestServer(options = {}) {
   const chatReply = async (message) => `Test reply to: ${message}`;
   // ...and never search the real knowledge base, even if SUPABASE_URL is set.
   const chatRetrieve = async () => ({ passages: [], status: 'not_configured' });
+  const performanceStore = { record: async () => {} };
   const app = createApp({
     db, authLimit: { windowMs: 60_000, max: 1000 }, chatReply, chatRetrieve,
     // The scam check uses its rules only, with no Gemini call and no search.
     scanAnalyze: createScanner({ judge: null, retrieve: chatRetrieve }),
+    performanceStore,
     ...options,
   });
   const server = await new Promise((resolve) => {

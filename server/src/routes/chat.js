@@ -52,6 +52,7 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
       // Greetings and general questions still reach Gemini when retrieval has no match.
       const answer = await reply(message, { passages, history });
       httpStatus = 200;
+      res.locals.retrievalUnavailable = context.status === 'unavailable';
       res.json({ reply: answer, sources,
         answerType: sources.length ? 'with_sources' : 'general',
         retrievalStatus: context.status });
