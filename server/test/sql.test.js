@@ -16,9 +16,10 @@ const sqlOf = (name) => readFileSync(path.join(migrationsDir, migrationFiles.fin
 
 const CATALOG = 'dataset_catalog';
 const LINK = 'link_knowledge_to_catalog';
+const PERFORMANCE = 'api_performance';
 
-/** An empty database that looks like a fresh Supabase project. */
-async function newProject() {
+/** An empty database with Supabase roles and optional legacy Data API grants. */
+async function newProject({ automaticGrants = true } = {}) {
   const db = new PGlite({ extensions: { vector } });
   await db.exec(`
     create role anon nologin;
@@ -26,12 +27,16 @@ async function newProject() {
     create role service_role nologin bypassrls;
     create schema extensions;
     grant usage on schema public, extensions to anon, authenticated, service_role;
-    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-    alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
-    alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
     create schema storage;
     create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
   `);
+  if (automaticGrants) {
+    await db.exec(`
+      alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+      alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+      alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+    `);
+  }
   return db;
 }
 
@@ -66,12 +71,20 @@ const insertChunk = (db, { id, documentId, sourceKey, content, index }) =>
   );
 
 describe('migrations', () => {
-  it('apply in order, and the new ones are safe to run again', async () => {
-    const db = await newProject();
-    await runMigrations(db, ['knowledge_base', 'knowledge_files', CATALOG, LINK]);
-    await runMigrations(db, [CATALOG, LINK]); // run again: no error, nothing lost
+  it('apply and can be rerun on projects without automatic Data API grants', async (t) => {
+    const db = await newProject({ automaticGrants: false });
+    t.after(() => db.close());
+    await runMigrations(db, ['knowledge_base', 'knowledge_files', CATALOG, LINK, PERFORMANCE]);
+    await db.exec('set role service_role');
     const { rows } = await db.query('select count(*)::int as n from public.scamshield_dataset_documents');
     assert.equal(rows[0].n, 0);
+    const doc = await save(db, null, null, { title: 'Test document', source_key: 'file:test.txt' });
+    await insertChunk(db, { id: 'test-chunk', documentId: doc.id, sourceKey: doc.source_key, content: 'Test content.', index: 0 });
+    await db.exec('reset role');
+    await runMigrations(db, [CATALOG, LINK, PERFORMANCE]);
+    await db.exec('set role service_role');
+    const result = await db.query('select id from public.match_knowledge_chunks($1::extensions.vector, 1)', [vec(0)]);
+    assert.deepEqual(result.rows, [{ id: 'test-chunk' }]);
   });
 
   it('upgrade a catalog table made by the earlier dataset.sql', async () => {
@@ -97,6 +110,46 @@ describe('migrations', () => {
     const { rows: gone } = await db.query(`select 1 from pg_proc where proname = 'scamshield_attach_dataset_pdf'`);
     assert.equal(gone.length, 0);
   });
+});
+
+it('summarizes the full performance window and keeps telemetry private to the backend', async (t) => {
+  const db = await newProject();
+  t.after(() => db.close());
+  await runMigrations(db, [PERFORMANCE]);
+  const summarize = async (since, asOf) => {
+    const { rows } = await db.query('select public.scamshield_performance_summary($1, $2) as metrics', [since, asOf]);
+    return rows[0].metrics;
+  };
+
+  for (const role of ['anon', 'authenticated']) {
+    await db.exec(`set role ${role}`);
+    await expectCode(db.query('select * from public.scamshield_api_performance'), '42501');
+    await expectCode(summarize('2026-12-03T00:00:00Z', '2026-12-04T00:00:00Z'), '42501');
+  }
+
+  await db.exec(`
+    set role service_role;
+    insert into public.scamshield_api_performance (completed_at, area, response_ms, http_status, retrieval_unavailable)
+    select '2026-12-04T00:00:00Z'::timestamptz - ms * interval '1 ms', 'quiz', ms, 200, false
+    from generate_series(1, 19) as ms;
+    insert into public.scamshield_api_performance (completed_at, area, response_ms, http_status, retrieval_unavailable)
+    values ('2026-12-04T00:00:00Z', 'chat', 100, 503, false),
+           ('2026-12-02T12:00:00Z', 'chat', 200, 504, false),
+           ('2026-12-02T11:00:00Z', 'chat', 50, 200, true),
+           ('2026-12-04T00:00:01Z', 'chat', 300, 500, false);
+  `);
+  const day = await summarize('2026-12-03T00:00:00Z', '2026-12-04T00:00:00Z');
+  assert.deepEqual(day.summary, { requests: 20, avgMs: 15, p95Ms: 19, failures: 1, retrievalFallbacks: 0 });
+  assert.deepEqual(day.byArea.map(({ area, requests, failures }) => [area, requests, failures]),
+    [['chat', 1, 1], ['quiz', 19, 0]]);
+  const week = await summarize('2026-11-27T00:00:00Z', '2026-12-04T00:00:00Z');
+  assert.equal(week.summary.retrievalFallbacks, 1);
+  assert.deepEqual(week.recentFailures.map(({ status, completedAt }) => [status, completedAt]), [
+    [503, Date.parse('2026-12-04T00:00:00Z')], [504, Date.parse('2026-12-02T12:00:00Z')],
+  ]);
+  const empty = await summarize('2026-12-05T00:00:00Z', '2026-12-06T00:00:00Z');
+  assert.deepEqual(empty, { summary: { requests: 0, avgMs: null, p95Ms: null, failures: 0, retrievalFallbacks: 0 },
+    byArea: [], recentFailures: [] });
 });
 
 describe('dataset catalog functions', () => {
@@ -186,7 +239,7 @@ describe('knowledge base link and search', () => {
   let money;
   let deepfakes;
   before(async () => {
-    db = await newProject();
+    db = await newProject({ automaticGrants: false });
     await runMigrations(db, ['knowledge_base', 'knowledge_files', CATALOG, LINK]);
     await db.exec('set role service_role');
     money = await save(db, null, null, { title: 'Money Smart', source_key: 'file:money.pdf' });

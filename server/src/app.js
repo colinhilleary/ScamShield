@@ -5,6 +5,7 @@ import express from 'express';
 
 import { createSessions } from './auth.js';
 import { createKnowledgeBase } from './ingestion/knowledgeBase.js';
+import { createPerformanceStore, monitorApiRequests } from './performance.js';
 import { authRoutes } from './routes/auth.js';
 import { chatRoutes } from './routes/chat.js';
 import { documentRoutes } from './routes/documents.js';
@@ -28,11 +29,17 @@ export const UPLOAD_HEADER_VALUE = 'ScamShield';
  * @param {function} [options.chatReply]  reply provider override for offline tests
  * @param {function} [options.chatRetrieve]  knowledge-base retrieval override for offline tests
  * @param {object} [options.knowledge]  the dataset (documents, files, passages); see ingestion/knowledgeBase.js
+ * @param {object} [options.performanceStore]  performance persistence and reporting; see performance.js
  */
-export function createApp({ db, production = false, clientDir, authLimit = { windowMs: 60_000, max: 20 }, chatReply, chatRetrieve, knowledge = createKnowledgeBase() }) {
+export function createApp({
+  db, production = false, clientDir, authLimit = { windowMs: 60_000, max: 20 }, chatReply, chatRetrieve,
+  knowledge = createKnowledgeBase(), performanceStore = createPerformanceStore(),
+}) {
   const app = express();
   app.disable('x-powered-by');
   if (production) app.set('trust proxy', 1);
+
+  app.use('/api', monitorApiRequests(performanceStore));
 
   app.use((_req, res, next) => {
     res.set({
@@ -65,7 +72,7 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
   app.use('/api/scan', scannerRoutes());
   app.use('/api/quiz', quizRoutes({ db }));
   app.use('/api/dev', developerRoutes());
-  app.use('/api/dashboard', dashboardRoutes({ db }));
+  app.use('/api/dashboard', dashboardRoutes({ db, performanceStore }));
   app.use('/api/documents', documentRoutes({ knowledge }));
   app.use('/api/sources', sourceRoutes({ knowledge }));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));

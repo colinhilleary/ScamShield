@@ -62,8 +62,8 @@ so restart `npm run dev` after changing it.
 |---|---|---|
 | `GEMINI_API_KEY` | Chat answers | Without it chat replies "The chatbot is not configured yet." |
 | `GEMINI_MODEL` | Chat answers | Optional. Defaults to `gemini-3.5-flash-lite`. |
-| `SUPABASE_URL` | Dataset | `https://<project-ref>.supabase.co`: https, no path. |
-| `SUPABASE_SECRET_KEY` | Dataset | A server secret key (`sb_secret_...`) or the legacy `service_role` key (also accepted as `SUPABASE_SERVICE_ROLE_KEY`). Anon/publishable keys are rejected. |
+| `SUPABASE_URL` | Dataset and system performance | `https://<project-ref>.supabase.co`: https, no path. |
+| `SUPABASE_SECRET_KEY` | Dataset and system performance | A server secret key (`sb_secret_...`) or the legacy `service_role` key (also accepted as `SUPABASE_SERVICE_ROLE_KEY`). Anon/publishable keys are rejected. |
 | `EMBEDDING_CACHE_DIR` | Dataset, chat | Optional. Where the embedding model is downloaded. Point it at a persistent disk on a host that wipes its disk on each deploy. |
 | `PORT`, `DATABASE_PATH`, `NODE_ENV` | Server | Optional. See `.env.example`. |
 
@@ -91,8 +91,9 @@ Setup:
    |---|---|
    | [20261111000000_knowledge_base.sql](server/supabase/migrations/20261111000000_knowledge_base.sql) | the pgvector extension, the `knowledge_chunks` table and its indexes |
    | [20261111120000_knowledge_files.sql](server/supabase/migrations/20261111120000_knowledge_files.sql) | the private `knowledge-files` Storage bucket, which keeps each document's original file |
-   | [20261112000000_dataset_catalog.sql](server/supabase/migrations/20261112000000_dataset_catalog.sql) | the `scamshield_dataset_documents` catalog table and the two functions that save documents safely |
+   | [20261112000000_dataset_catalog.sql](server/supabase/migrations/20261112000000_dataset_catalog.sql) | the `scamshield_dataset_documents` catalog, its document functions, and backend access to both dataset tables |
    | [20261112000100_link_knowledge_to_catalog.sql](server/supabase/migrations/20261112000100_link_knowledge_to_catalog.sql) | the link from every passage to its document, and the `match_knowledge_chunks` search function (enabled documents only) |
+   | [20261204000000_api_performance.sql](server/supabase/migrations/20261204000000_api_performance.sql) | the private `scamshield_api_performance` table and the administrator dashboard summary function |
 
 3. In the project settings, copy the project URL and a **secret** key into `.env` (`SUPABASE_URL`,
    `SUPABASE_SECRET_KEY`). The key is for the server only; the backend talks to Supabase and the secret key
@@ -100,9 +101,16 @@ Setup:
 4. Restart `npm run dev` and check the start-up lines say `Dataset (Supabase): configured`.
 
 **Upgrading a project that already ran the first two files** (and perhaps the old `supabase/dataset.sql`): run
-the last two files. Sources already ingested get a catalog row automatically. Their original files aren't linked,
+the remaining files. Sources already ingested get a catalog row automatically. Their original files aren't linked,
 so upload a file again to make it reloadable. The old `scamshield-dataset-pdfs` bucket is no longer used and can
 be deleted from the Supabase dashboard.
+
+If the first four migrations are already installed, run `20261204000000_api_performance.sql` and restart the
+server. On startup, ScamShield copies the last 30 days of any earlier SQLite performance measurements into
+Supabase. A restart after a partial import safely picks up any remaining rows.
+
+If an existing project's backend reports a permission error on either dataset table, rerun
+`20261112000000_dataset_catalog.sql` in the SQL Editor to apply the `service_role` grants.
 
 ### The dataset (adding and managing documents)
 
@@ -273,7 +281,12 @@ shared/               Limits used by both client and server
 | Check a Message | Paste a message, get a scam-likelihood result (placeholder check) | 13 |
 | Quiz | Scam aptitude quiz. Questions are in `server/src/seed/quizQuestions.js` | 14 |
 | `/dev` | Developer-only: story list and the dataset (add files and links, manage documents) | 5-9 |
-| `/dashboard` | Administrator-only: reload / remove / clear the dataset (11); performance and usage logs are stubs | 10-12 |
+| `/dashboard` | Administrator-only: monitor system performance, reload or clear the knowledge base, and view chat usage logs | 10-12 |
+
+The **System performance** panel refreshes every 30 seconds and shows request volume, average and 95th-percentile
+server response times, and HTTP 5xx counts and rates. Use the API-area breakdown and recent error statuses to see
+where errors occurred. The panel also counts replies that used general guidance after a knowledge base search
+failed. Supabase retains 30 days of completed API request measurements, excluding the performance endpoint.
 
 ## API
 
@@ -299,6 +312,7 @@ sign-up validation returns `{ "errors": { "field": ["message"] } }`.
 | `POST /api/documents/clear` `{confirm: "CLEAR"}` | Administrator | Delete every document, passage and stored file |
 | `POST /api/documents/preview` (multipart `file`, or `{url}`, or `{text, format?: "markdown"}`) | Developer, Administrator | Show what cleaning does, without saving anything |
 | `GET /api/dashboard` | Administrator | Admin stories |
+| `GET /api/dashboard/performance?days=7` | Administrator | API latency, server errors, and chat retrieval fallbacks over a rolling 1–30 day window |
 
 Sessions use an httpOnly cookie holding a random id, stored in the `sessions` table. State-changing requests
 must be `application/json`, which with `SameSite=Lax` cookies protects against cross-site request forgery.

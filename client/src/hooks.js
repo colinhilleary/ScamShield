@@ -6,9 +6,10 @@ import { api, errorMessage } from './api.js';
 /**
  * GET a URL whenever it changes. Keeps the previous data while a new request runs (so a filter change
  * doesn't blank the page), and ignores answers that arrive after the URL changed or the component left.
+ * Pass refreshMs to reload periodically while the component is mounted.
  * @returns {{ data: any, error: string, reload: () => Promise<void> }}
  */
-export function useApiGet(url) {
+export function useApiGet(url, { refreshMs } = {}) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
@@ -27,11 +28,17 @@ export function useApiGet(url) {
 
   useEffect(() => {
     let current = true;
-    load(() => current);
+    let timer;
+    async function refresh() {
+      await load(() => current);
+      if (current && refreshMs) timer = setTimeout(refresh, refreshMs);
+    }
+    refresh();
     return () => {
       current = false;
+      clearTimeout(timer);
     };
-  }, [load]);
+  }, [load, refreshMs]);
 
   const reload = useCallback(() => load(), [load]);
   return { data, error, reload };
