@@ -74,7 +74,7 @@ export default function PreviewCleaning() {
           {mode === 'url' && (
             <div className="field">
               <label htmlFor="preview-url">Web page address</label>
-              <input id="preview-url" type="url" placeholder="https://" required value={url} onChange={(e) => setUrl(e.target.value)} />
+              <input id="preview-url" type="url" placeholder="https://www.example.org/article…" required value={url} onChange={(e) => setUrl(e.target.value)} />
             </div>
           )}
           {mode === 'text' && (

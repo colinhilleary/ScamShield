@@ -5,7 +5,9 @@ import { MAX_FILE_MB } from "../../../shared/datasetLimits.js";
 import { DatasetError } from "../errors.js";
 import { EmbeddingError } from "../ingestion/embedder.js";
 import { ReloadError } from "../ingestion/knowledgeBase.js";
+import { NoTextError } from "../ingestion/pipeline.js";
 import { UnreadableSourceError } from "../ingestion/preprocess.js";
+import { PageFetchError } from "../ingestion/WebPageIngestor.js";
 import { SupabaseError } from "../supabase/client.js";
 
 /** Something wrong with the request itself; the message is shown to the user. */
@@ -27,10 +29,11 @@ export function documentErrorHandler(err, _req, res, _next) {
     if (status >= 500) console.error(err);
     return res.status(status).json({ error: err.message });
   }
-  if (err.message === "No text could be extracted from this source") {
+  if (err instanceof NoTextError) {
     return res.status(422).json({ error: "No text could be found in that source. Scanned (image-only) PDFs aren't supported." });
   }
-  if (/^(Fetching|Expected an HTML)/.test(err.message) || err.name === "TimeoutError" || err.message === "fetch failed") {
+  // fetch() itself fails with "fetch failed" (no connection) or a TimeoutError.
+  if (err instanceof PageFetchError || err.name === "TimeoutError" || err.message === "fetch failed") {
     return res.status(502).json({ error: `Could not read that page: ${err.message}` });
   }
   console.error(err);

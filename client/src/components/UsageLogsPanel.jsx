@@ -1,9 +1,22 @@
 import { useState } from 'react';
 
-import { formatDate } from '../format.js';
+import { formatDate, formatSeconds, plural } from '../format.js';
 import { useApiGet } from '../hooks.js';
 
-/** Administrator story 12: how the chatbot is being used (queries, timestamps, response times). */
+// What each failed answer's HTTP status means (see the ChatError messages in server/src/services/chat.js).
+const FAILURES = { 500: 'Server error', 502: 'AI error', 503: 'AI unavailable or busy', 504: 'Timed out' };
+
+/** Whether a question was answered. Rows logged before failures were recorded have no status. */
+function resultText(status) {
+  if (status === null) return '—';
+  if (status < 400) return 'Answered';
+  return `Failed: ${FAILURES[status] ?? `error ${status}`}`;
+}
+
+/**
+ * Administrator stories 10 and 12: how the chatbot is being used (questions, timestamps, response times) and how
+ * often it fails. Each question is shown as a short summary with personal details removed, and people by user ID.
+ */
 export default function UsageLogsPanel() {
   const [days, setDays] = useState(7);
   const { data: logs, error } = useApiGet(`/api/dashboard/logs?days=${days}`);
@@ -30,10 +43,12 @@ export default function UsageLogsPanel() {
 
       {summary && (
         <>
-          <div className="stat-row">
-            <p className="stat"><strong>{summary.total}</strong><span>questions asked</span></p>
-            <p className="stat"><strong>{summary.avgMs} ms</strong><span>average response time</span></p>
-          </div>
+          <p className="log-summary">
+            <strong>{summary.total}</strong> {summary.total === 1 ? 'question' : 'questions'} in the last {plural(logs.days, 'day')}.
+            Answers took <strong>{formatSeconds(summary.avgMs)}</strong> on average, and{' '}
+            <strong className={summary.failures ? 'log-failed' : undefined}>{summary.failures}</strong>{' '}
+            {summary.failures === 1 ? 'answer' : 'answers'} failed.
+          </p>
 
           {logs.perDay.length > 0 && (
             <p className="help-text">
@@ -51,6 +66,8 @@ export default function UsageLogsPanel() {
                   <tr>
                     <th scope="col">Time</th>
                     <th scope="col">User ID</th>
+                    <th scope="col">Question (summary)</th>
+                    <th scope="col">Result</th>
                     <th scope="col" className="num">Response time</th>
                   </tr>
                 </thead>
@@ -59,7 +76,9 @@ export default function UsageLogsPanel() {
                     <tr key={row.id}>
                       <td>{formatDate(row.createdAt)}</td>
                       <td>{row.userId ?? 'Guest'}</td>
-                      <td className="num">{row.responseMs} ms</td>
+                      <td>{row.question ?? '—'}</td>
+                      <td className={row.httpStatus >= 400 ? 'log-failed' : undefined}>{resultText(row.httpStatus)}</td>
+                      <td className="num">{formatSeconds(row.responseMs)}</td>
                     </tr>
                   ))}
                 </tbody>

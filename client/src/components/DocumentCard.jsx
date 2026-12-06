@@ -5,6 +5,7 @@ import { api, errorMessage } from '../api.js';
 import { cleaningSummary } from '../cleaning.js';
 import { formatDate, plural } from '../format.js';
 import { useDatasetFile } from '../hooks.js';
+import DocumentTitle from './DocumentTitle.jsx';
 import FormField from './FormField.jsx';
 
 /** The settings of a document that can be edited, as the API wants them back. */
@@ -23,9 +24,11 @@ function statusText(doc) {
  *
  * @param {object} props
  * @param {object} props.document  a document as returned by GET /api/documents
- * @param {() => Promise<void>} props.onChanged  reload the list after any change
+ * @param {(document: object) => void} props.onUpdated  show the document as the server returned it after a change
+ * @param {(id: number) => void} props.onRemoved  take the removed document out of the list
+ * @param {() => void} props.onConflict  someone else changed the document: reload the list to show their version
  */
-export default function DocumentCard({ document: doc, onChanged }) {
+export default function DocumentCard({ document: doc, onUpdated, onRemoved, onConflict }) {
   const [busy, setBusy] = useState(null); // 'toggle' | 'save' | 'replace' | 'reload' | 'remove'
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(editable(doc));
@@ -35,18 +38,21 @@ export default function DocumentCard({ document: doc, onChanged }) {
   const base = `/api/documents/${doc.id}`;
   const isFile = doc.source_type === 'file';
 
-  /** Run an action; show its outcome on the card and refresh the list. */
-  async function run(what, action, successText) {
+  /**
+   * Run an action and show its outcome on the card (`successText` turns the server's answer into the message).
+   * `after` gets the answer too; by default it shows the document the server sent back.
+   */
+  async function run(what, action, successText, after = (result) => onUpdated(result.document)) {
     setBusy(what);
     setMessage(null);
     try {
       const result = await action();
-      setMessage({ kind: 'right', text: typeof successText === 'function' ? successText(result) : successText });
-      await onChanged();
+      if (successText) setMessage({ kind: 'right', text: successText(result) });
+      after(result);
       return true;
     } catch (e) {
       setMessage({ kind: 'wrong', text: errorMessage(e) });
-      if (e.status === 409) onChanged(); // someone else changed it: show the current version
+      if (e.status === 409) onConflict(); // someone else changed it: show the current version
       return false;
     } finally {
       setBusy(null);
@@ -57,12 +63,12 @@ export default function DocumentCard({ document: doc, onChanged }) {
     run(
       'toggle',
       () => api.patch(base, { ...editable(doc), enabled: !doc.enabled, revision: doc.revision }),
-      doc.enabled ? 'Switched off: the chatbot will stop using this document.' : 'Switched on: the chatbot can use this document again.',
+      () => (doc.enabled ? 'Switched off: the chatbot will stop using this document.' : 'Switched on: the chatbot can use this document again.'),
     );
 
   async function save(event) {
     event.preventDefault();
-    const saved = await run('save', () => api.patch(base, { ...form, enabled: doc.enabled, revision: doc.revision }), 'Saved.');
+    const saved = await run('save', () => api.patch(base, { ...form, enabled: doc.enabled, revision: doc.revision }), () => 'Saved.');
     if (saved) setEditing(false);
   }
 
@@ -91,7 +97,8 @@ export default function DocumentCard({ document: doc, onChanged }) {
 
   function remove() {
     if (!window.confirm(`Remove "${doc.title}" from the dataset? The chatbot will stop using it, and its stored file and passages are deleted.`)) return;
-    run('remove', () => api.delete(base), ({ chunks }) => `Removed ${doc.title} (${plural(chunks, 'passage')}).`);
+    // The card leaves the list, so there is no message to show on it.
+    run('remove', () => api.delete(base), null, () => onRemoved(doc.id));
   }
 
   const disabled = busy !== null;
@@ -99,7 +106,7 @@ export default function DocumentCard({ document: doc, onChanged }) {
   return (
     <li className="card">
       <div className="dataset-heading">
-        <h3>{doc.source_type === 'url' && doc.source_url ? <a href={doc.source_url} target="_blank" rel="noopener noreferrer">{doc.title}</a> : doc.title}</h3>
+        <h3><DocumentTitle document={doc} /></h3>
         <label className="document-status choice" title="Whether the chatbot may use this document">
           <input type="checkbox" checked={doc.enabled} disabled={disabled} onChange={toggle} aria-label={`Let the chatbot use ${doc.title}`} />
           {doc.enabled ? 'Used by the chatbot' : 'Switched off'}

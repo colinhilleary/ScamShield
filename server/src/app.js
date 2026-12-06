@@ -28,12 +28,13 @@ export const UPLOAD_HEADER_VALUE = 'ScamShield';
  * @param {{windowMs: number, max: number}} [options.authLimit]  login/signup rate limit
  * @param {function} [options.chatReply]  reply provider override for offline tests
  * @param {function} [options.chatRetrieve]  knowledge-base retrieval override for offline tests
+ * @param {function} [options.scanAnalyze]  scam-check override for offline tests (see services/scanner.js createScanner)
  * @param {object} [options.knowledge]  the dataset (documents, files, passages); see ingestion/knowledgeBase.js
  * @param {object} [options.performanceStore]  performance persistence and reporting; see performance.js
  */
 export function createApp({
   db, production = false, clientDir, authLimit = { windowMs: 60_000, max: 20 }, chatReply, chatRetrieve,
-  knowledge = createKnowledgeBase(), performanceStore = createPerformanceStore(),
+  scanAnalyze, knowledge = createKnowledgeBase(), performanceStore = createPerformanceStore(),
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -65,11 +66,12 @@ export function createApp({
   app.use(express.json({ limit: '100kb' }));
 
   const sessions = createSessions(db, { secure: production });
-  app.use(sessions.middleware);
+  // Only API requests need to know who is signed in; static files and the page itself don't.
+  app.use('/api', sessions.middleware);
 
   app.use('/api/auth', authRoutes({ db, sessions, limit: authLimit }));
   app.use('/api/chat', chatRoutes({ db, reply: chatReply, retrieve: chatRetrieve }));
-  app.use('/api/scan', scannerRoutes());
+  app.use('/api/scan', scannerRoutes({ analyze: scanAnalyze }));
   app.use('/api/quiz', quizRoutes({ db }));
   app.use('/api/dev', developerRoutes());
   app.use('/api/dashboard', dashboardRoutes({ db, performanceStore }));

@@ -7,8 +7,15 @@ import DocumentCard from './DocumentCard.jsx';
  * on or off for the chatbot, edit it, replace its file, reload it, remove it).
  */
 export default function DatasetManager() {
-  const { data, error, reload } = useApiGet('/api/documents');
+  const { data, error, reload, setData } = useApiGet('/api/documents');
   const documents = data?.documents;
+
+  // A card's change updates just that card, instead of fetching the whole list again.
+  const changeDocuments = (change) => setData((current) => ({ ...current, documents: change(current.documents) }));
+  const showUpdated = (updated) => changeDocuments((list) => list.map((doc) => (doc.id === updated.id ? updated : doc)));
+  const dropRemoved = (id) => changeDocuments((list) => list.filter((doc) => doc.id !== id));
+  // Adding a source that is already in the dataset updates that document, so take out any older copy first.
+  const showAdded = ({ document: added }) => changeDocuments((list) => [added, ...list.filter((doc) => doc.id !== added.id)]);
 
   return (
     <section id="dataset" aria-labelledby="dataset-heading">
@@ -18,7 +25,7 @@ export default function DatasetManager() {
         Switch a document off to stop the chatbot using it without deleting it.
       </p>
 
-      <AddDocumentForm onAdded={reload} />
+      <AddDocumentForm onAdded={showAdded} />
 
       <div className="dataset-heading">
         <h3>Documents{documents ? ` (${documents.length})` : ''}</h3>
@@ -29,7 +36,7 @@ export default function DatasetManager() {
       {documents?.length === 0 && <p>No documents have been added yet.</p>}
       <ul className="document-list">
         {documents?.map((document) => (
-          <DocumentCard key={document.id} document={document} onChanged={reload} />
+          <DocumentCard key={document.id} document={document} onUpdated={showUpdated} onRemoved={dropRemoved} onConflict={reload} />
         ))}
       </ul>
     </section>

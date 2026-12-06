@@ -8,7 +8,7 @@
 import express from "express";
 
 import { documentErrorHandler } from "./documentErrors.js";
-import { handle, parseDocumentId, sendStoredFile } from "./documents.js";
+import { parseDocumentId, sendStoredFile } from "./documents.js";
 
 const NOT_AVAILABLE = "This source is not available.";
 
@@ -17,13 +17,13 @@ export function sourceRoutes({ knowledge }) {
   const router = express.Router();
   router.param("id", parseDocumentId);
 
-  router.get("/:id/file", handle(async (req, res) => {
+  router.get("/:id/file", async (req, res) => {
     const document = await knowledge.get(req.documentId);
     if (!document.enabled) return res.status(404).json({ error: NOT_AVAILABLE });
-    const stored = await knowledge.downloadFile(req.documentId);
+    const stored = await knowledge.downloadFile(document);
     if (!stored) return res.status(404).json({ error: NOT_AVAILABLE });
     sendStoredFile(res, stored);
-  }));
+  });
 
   router.use(documentErrorHandler);
   return router;

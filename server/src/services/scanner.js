@@ -1,41 +1,107 @@
 /**
- * Scam text analysis.
+ * Scam-likelihood check (End User story 13).
  *
- * `analyzeText` is the seam for the real detector (retrieval over known scam
- * patterns plus an LLM judgment). The keyword check below is only a placeholder
- * so the results page can be built and tested end to end.
+ * 1. Plain-code checks run on every message: phrase rules (scan/rules.js) and link and phone checks (scan/links.js).
+ * 2. Card numbers, ID numbers and codes are removed (shared/redact.js) before anything leaves the server.
+ * 3. The knowledge base is searched for passages like the message, and Gemini judges it with them (scan/judge.js).
+ * 4. The answer can't be lower than the rules' floor: Gemini can't call a gift-card demand low risk. If Gemini is
+ *    unavailable, the rules alone decide, and the result says so (method: 'rules').
  */
-const PLACEHOLDER_RED_FLAGS = {
-  'gift card': 'Asks for payment by gift card. Legitimate organizations never do this.',
-  'wire transfer': 'Asks for a wire transfer, which is very hard to reverse.',
-  urgent: 'Uses urgency to rush you into acting.',
-  'act now': 'Uses urgency to rush you into acting.',
-  'verify your account': 'Asks you to "verify" account details, a common phishing tactic.',
-  'social security': 'Mentions your Social Security number.',
-  password: 'Asks for or mentions a password.',
-  'you have won': 'Claims you won a prize you never entered for.',
-  suspended: 'Threatens that an account will be suspended or closed.',
-  'do not tell': 'Asks you to keep this secret from family or your bank.',
+import { createRetriever, numberSources } from './ragPipeline.js';
+import { createGeminiJudge, LEVELS } from './scan/judge.js';
+import { findLinkSignals } from './scan/links.js';
+import { redactSensitive } from '../../../shared/redact.js';
+import { findRuleSignals } from './scan/rules.js';
+
+export const LEVEL_LABELS = {
+  high: 'Very likely a scam',
+  medium: 'Possibly a scam. Be careful',
+  low: 'No obvious warning signs found',
 };
+const WEIGHTS = { strong: 2, weak: 1, info: 0 };
 
-export async function analyzeText(text) {
-  const lowered = text.toLowerCase();
-  const reasons = [];
-  for (const [phrase, reason] of Object.entries(PLACEHOLDER_RED_FLAGS)) {
-    if (lowered.includes(phrase) && !reasons.includes(reason)) reasons.push(reason);
-  }
+const higher = (a, b) => (LEVELS.indexOf(a) >= LEVELS.indexOf(b) ? a : b);
 
-  let level;
-  let label;
-  if (reasons.length >= 3) {
-    level = 'high';
-    label = 'Very likely a scam';
-  } else if (reasons.length > 0) {
-    level = 'medium';
-    label = 'Possibly a scam. Be careful';
-  } else {
-    level = 'low';
-    label = 'No obvious warning signs found';
-  }
-  return { level, label, reasons };
+/** The level from plain-code signals alone: a strong sign with anything else, or four weak signs, is high. */
+export function ruleLevel(signals) {
+  const score = signals.reduce((sum, signal) => sum + WEIGHTS[signal.strength], 0);
+  const strong = signals.some((signal) => signal.strength === 'strong');
+  if ((strong && score >= 3) || score >= 4) return 'high';
+  return score > 0 ? 'medium' : 'low';
+}
+
+/** The least the result can be, whatever the AI says. Weak signs alone (an "urgent" reminder) set no floor. */
+function ruleFloor(signals) {
+  return signals.some((signal) => signal.strength === 'strong') ? ruleLevel(signals) : 'low';
+}
+
+/** Where a quote from the AI sits in the original message, or null if it isn't there word for word. */
+function locate(text, quote) {
+  if (!quote) return null;
+  const start = text.toLowerCase().indexOf(quote.toLowerCase());
+  return start === -1 ? null : { start, end: start + quote.length };
+}
+
+const overlaps = (a, b) => a && b && a.start < b.end && b.start < a.end;
+
+/** Turn reasons (each with an optional span) into the response: reasons, plus non-overlapping highlights. */
+function present(items) {
+  const reasons = items.map(({ text, quote, sources = [] }) => ({ text, quote, sources }));
+  const highlights = [];
+  items.forEach((item, index) => {
+    if (item.span && !highlights.some((mark) => overlaps(mark, item.span))) {
+      highlights.push({ start: item.span.start, end: item.span.end, reason: index });
+    }
+  });
+  return { reasons, highlights: highlights.sort((a, b) => a.start - b.start) };
+}
+
+// A plain-code signal as a reason; a signal's own start and end are its span.
+const asItem = (signal) => ({ text: signal.reason, quote: signal.quote, span: signal });
+
+/**
+ * Build the check. The defaults use Gemini and the real knowledge base; pass `judge: null` to use the rules only.
+ * `text` in the answer is the message that was checked; highlight offsets point into it.
+ * @returns {(text: string) => Promise<{ text: string, level: string, label: string, summary: string, method: 'ai' | 'rules',
+ *   reasons: { text: string, quote: string, sources: number[] }[], highlights: { start: number, end: number, reason: number }[],
+ *   sources: object[] }>}
+ */
+export function createScanner({ judge = createGeminiJudge(), retrieve = createRetriever() } = {}) {
+  return async function analyzeText(text) {
+    const linkSignals = findLinkSignals(text);
+    const allSignals = [...findRuleSignals(text), ...linkSignals].sort((a, b) => a.start - b.start);
+
+    const rulesOnly = () => {
+      const level = ruleLevel(allSignals);
+      return { text, level, label: LEVEL_LABELS[level], summary: '', method: 'rules', sources: [], ...present(allSignals.map(asItem)) };
+    };
+    if (!judge) return rulesOnly();
+
+    try {
+      const redacted = redactSensitive(text);
+      const context = await retrieve(redacted);
+      const { passages, sources } = numberSources(context.passages);
+      const verdict = await judge({ text: redacted, passages, linkFindings: linkSignals.map((signal) => signal.reason) });
+
+      const known = new Set(sources.map((source) => source.number));
+      const aiItems = verdict.reasons
+        .map((item) => ({ text: item.reason, quote: item.quote, sources: (item.sources ?? []).filter((n) => known.has(n)), span: locate(text, item.quote) }))
+        // The link check explains a link more exactly than the AI can, so it replaces the AI's reason about the same link.
+        .filter((item) => !linkSignals.some((signal) => overlaps(signal, item.span)));
+
+      const level = higher(verdict.level, ruleFloor(allSignals));
+      return {
+        text,
+        level,
+        label: LEVEL_LABELS[level],
+        summary: verdict.summary,
+        method: 'ai',
+        sources,
+        ...present([...aiItems, ...linkSignals.map(asItem)]),
+      };
+    } catch (error) {
+      console.error('Scam check fell back to the rules:', error.message);
+      return rulesOnly();
+    }
+  };
 }

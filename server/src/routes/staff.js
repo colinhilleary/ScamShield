@@ -41,10 +41,7 @@ export function dashboardRoutes({ db, performanceStore }) {
       res.status(error.status).json({ error: error.message });
     }
   });
-  // Administrator story 12: usage logs. ?days= picks the window (1-90, default 7).
-  router.get('/logs', (req, res) => {
-    const days = Math.min(90, Math.max(1, Number.parseInt(req.query.days, 10) || 7));
-    res.json(getUsageLogs(db, { days }));
-  });
+  // Administrator story 12: usage logs. ?days= picks the window (getUsageLogs keeps it to 1-90, default 7).
+  router.get('/logs', (req, res) => res.json(getUsageLogs(db, { days: req.query.days })));
   return router;
 }

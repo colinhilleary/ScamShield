@@ -45,39 +45,35 @@ export function createSessions(db, { secure = false } = {}) {
     path: '/',
     maxAge: maxAgeSeconds * 1000,
   });
+  // Prepared once: the session lookup runs on every API request.
+  const findUser = db.prepare(
+    `SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id
+     WHERE sessions.id = ? AND sessions.expires_at > ?`,
+  );
+  const deleteExpired = db.prepare('DELETE FROM sessions WHERE expires_at <= ?');
+  const insertSession = db.prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)');
+  const deleteSession = db.prepare('DELETE FROM sessions WHERE id = ?');
 
   return {
     /** Express middleware: sets req.user to the signed-in user row, or null. */
     middleware(req, _res, next) {
       req.user = null;
       const id = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-      if (id) {
-        req.user =
-          db
-            .prepare(
-              `SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id
-               WHERE sessions.id = ? AND sessions.expires_at > ?`,
-            )
-            .get(id, Date.now()) ?? null;
-      }
+      if (id) req.user = findUser.get(id, Date.now()) ?? null;
       next();
     },
 
     start(res, userId) {
-      db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
+      deleteExpired.run(Date.now());
       const id = crypto.randomBytes(32).toString('base64url');
       const maxAge = SESSION_DAYS * 24 * 60 * 60;
-      db.prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)').run(
-        id,
-        userId,
-        Date.now() + maxAge * 1000,
-      );
+      insertSession.run(id, userId, Date.now() + maxAge * 1000);
       res.cookie(SESSION_COOKIE, id, cookieOptions(maxAge));
     },
 
     end(req, res) {
       const id = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-      if (id) db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+      if (id) deleteSession.run(id);
       res.clearCookie(SESSION_COOKIE, { path: '/' });
     },
   };

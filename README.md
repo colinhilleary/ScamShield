@@ -60,8 +60,8 @@ so restart `npm run dev` after changing it.
 
 | Variable | Feature | Notes |
 |---|---|---|
-| `GEMINI_API_KEY` | Chat answers | Without it chat replies "The chatbot is not configured yet." |
-| `GEMINI_MODEL` | Chat answers | Optional. Defaults to `gemini-3.5-flash-lite`. |
+| `GEMINI_API_KEY` | Chat answers, Check a Message | Without it chat replies "The chatbot is not configured yet." and Check a Message uses its rules only. |
+| `GEMINI_MODEL` | Chat answers, Check a Message | Optional. Defaults to `gemini-3.5-flash-lite`. |
 | `SUPABASE_URL` | Dataset and system performance | `https://<project-ref>.supabase.co`: https, no path. |
 | `SUPABASE_SECRET_KEY` | Dataset and system performance | A server secret key (`sb_secret_...`) or the legacy `service_role` key (also accepted as `SUPABASE_SERVICE_ROLE_KEY`). Anon/publishable keys are rejected. |
 | `EMBEDDING_CACHE_DIR` | Dataset, chat | Optional. Where the embedding model is downloaded. Point it at a persistent disk on a host that wipes its disk on each deploy. |
@@ -205,8 +205,42 @@ Retrieval never breaks the chat: in the last two cases the user still gets a gen
 with the previous question plus the new one, so a follow-up like "What should I do next?" still finds the right
 passages. Nothing is stored on the server: refreshing the page starts a new conversation.
 
+**Privacy.** Card numbers, ID numbers, one-time codes and long account numbers are removed from the question and
+the earlier turns (`shared/redact.js`) before they reach Gemini or the dataset search.
+
 **Citations.** Each source under an answer is a link: a web page opens in a new tab, and a file is downloaded
 from `/api/sources/:id/file` (no login needed, only for documents that are switched on).
+
+### Check a Message (End User story 13)
+
+`POST /api/scan` checks a pasted message in four steps (`server/src/services/scanner.js`):
+
+1. **Rules, in plain code.** About 20 phrase rules (`services/scan/rules.js`: gift cards, wire transfers, secrecy,
+   asking for a code, threats, urgency...) and link checks (`services/scan/links.js`: look-alike addresses such as
+   `paypa1-login.com` or `paypal.com.account-check.net`, bare IP addresses, shortened links, look-alike letters,
+   unusual endings like `.xyz`). Phone numbers are noted but don't raise the level on their own.
+2. **Privacy.** Card numbers (checked with the Luhn checksum), ID numbers, one-time codes and long account numbers
+   are removed (`shared/redact.js`, the same as the chat) before anything leaves the server. Nothing is stored.
+3. **AI judgment.** The knowledge base is searched for passages like the message, and Gemini answers in a fixed
+   JSON shape: a level, a one-sentence summary, and up to five reasons, each quoting the message and citing sources.
+4. **Safety net.** The result is never lower than the rules allow: if the rules find a strong sign (a gift-card
+   demand, say), Gemini can't call it low risk. Weak signs alone ("urgent") don't set a floor. If Gemini is
+   unavailable, rate-limited or answers badly, the rules decide alone and the result says `method: "rules"`.
+
+The page shows the level, the reasons, the message with each warning sign highlighted and numbered, what to do
+next (by level, plus "Already paid, clicked or shared something?"), the sources, and **Ask about this message**,
+which opens the chat with the message filled in (redacted the same way).
+
+**Screenshots.** **Upload a screenshot** (or pasting an image into the box) reads the text on the person's own
+device with tesseract.js (`client/src/screenshot.js`), so the picture is never uploaded and Gemini never sees
+anything the redaction hasn't cleaned. The text goes into the box for the person to check and fix, then the usual
+check runs. The reader is loaded only when it's first used; the browser then downloads its engine and English data
+(a few MB) from the jsDelivr CDN and caches them. Wrapped lines are rejoined so phrases split across lines still match.
+
+**Labelled messages.** `server/test/fixtures/scanMessages.js` holds 24 real-style messages (14 scams, 10 legitimate).
+`npm test` checks every one against the rules alone. `npm run eval:scan` runs the full check with Gemini and prints
+each result with its level, method and time (it waits 4 s between messages for the free-tier rate limit; set
+`SCAN_EVAL_DELAY_MS` to change that). When the checker gets a message wrong, add it to the file.
 
 ### Known limitations
 
@@ -246,10 +280,13 @@ server/
     users.js          User creation and validation
     routes/           auth, chat, scanner, quiz, staff, documents
     supabase/client.js      the one Supabase client: key check, request timeout, plain-language errors
-    services/chat.js         getChatReply()  Gemini call
+    services/gemini.js       generateText() / generateJson(): every Gemini call (key check, timeout, errors as
+                             GeminiError reasons). Chat and scanner use it; Gemini-written quiz questions will too.
+    services/chat.js         getChatReply()  the chat prompt, and its message for each GeminiError reason
     services/ragPipeline.js  retrieveDatasetContext()  embeds the question, searches the dataset
     services/dataset.js      the document catalog and the stored original files
-    services/scanner.js      analyzeText()   <- scam detector plugs in here (placeholder)
+    services/scanner.js      createScanner()  scam check: rules + links + Gemini (End User story 13)
+    services/scan/           rules.js, links.js, judge.js (the Gemini prompt and JSON shape)
     seed/quizQuestions.js
     ingestion/        Reading documents into the dataset (Developer story 6):
       Ingestor.js         the interface every ingestion method implements
@@ -272,13 +309,13 @@ client/
     auth/             AuthContext (current user)
     styles/site.css   Design tokens (colour, type, spacing; light + dark) and shared classes. Fonts are
                       self-hosted from npm: Public Sans (body) and Source Serif 4 (headings)
-shared/               Limits used by both client and server
+shared/               Code used by both client and server: limits (datasetLimits.js), redaction
 ```
 
 | Area | Purpose | Handout stories |
 |---|---|---|
 | Chat | Main chatbot page: Gemini answers, using dataset passages when it finds good matches | 1-4 |
-| Check a Message | Paste a message, get a scam-likelihood result (placeholder check) | 13 |
+| Check a Message | Paste a message or upload a screenshot, get a scam-likelihood result with highlighted warning signs and next steps | 13 |
 | Quiz | Scam aptitude quiz. Questions are in `server/src/seed/quizQuestions.js` | 14 |
 | `/dev` | Developer-only: story list and the dataset (add files and links, manage documents) | 5-9 |
 | `/dashboard` | Administrator-only: monitor system performance, reload or clear the knowledge base, and view chat usage logs | 10-12 |
@@ -287,6 +324,9 @@ The **System performance** panel refreshes every 30 seconds and shows request vo
 server response times, and HTTP 5xx counts and rates. Use the API-area breakdown and recent error statuses to see
 where errors occurred. The panel also counts replies that used general guidance after a knowledge base search
 failed. Supabase retains 30 days of completed API request measurements, excluding the performance endpoint.
+
+The **Usage logs** panel shows daily question counts, average response time, failed answers, and short,
+redacted question summaries with the user ID when available.
 
 ## API
 
@@ -299,7 +339,7 @@ sign-up validation returns `{ "errors": { "field": ["message"] } }`.
 | `POST /api/auth/signup`, `/login`, `/logout` | anyone | Accounts (sign-up always makes an End User) |
 | `POST /api/chat/send` `{message, history?}` | anyone | Chatbot reply, plus `sources`, `answerType` and `retrievalStatus`. `history` is the earlier conversation, oldest first: `[{role: "user" \| "assistant", text}]` (the server keeps the last 10, each trimmed to 4,000 characters) |
 | `GET /api/sources/:id/file` | anyone | Download the original file of a cited document (only while it is switched on) |
-| `POST /api/scan` `{text}` | anyone | Scam-likelihood result |
+| `POST /api/scan` `{text}` | anyone | `{text, level, label, summary, method, reasons: [{text, quote, sources}], highlights: [{start, end, reason}], sources}`. `level` is `low`, `medium` or `high`; `method` is `ai` or `rules`; `highlights` are character offsets into the returned `text` (the trimmed message), pointing at `reasons[reason]` |
 | `GET /api/quiz/questions`, `POST /api/quiz/submit` `{answers}` | anyone | Quiz (answers aren't sent until you submit) |
 | `GET /api/dev` | Developer | Developer stories |
 | `GET /api/documents` | Developer, Administrator | Every document with its status |

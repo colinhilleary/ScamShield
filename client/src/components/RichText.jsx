@@ -9,9 +9,8 @@ function inline(text) {
   return text.split(INLINE).filter(Boolean).map((part, i) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return <strong key={i}>{part.slice(2, -2)}</strong>;
     if (part.startsWith('[') && /^\[[\d,\s]+\]$/.test(part)) {
-      return part.slice(1, -1).split(',').map((n) => (
-        <span key={`${i}-${n}`} className="cite" title={`Source ${n.trim()}`}>{n.trim()}</span>
-      ));
+      const numbers = part.slice(1, -1).split(',').map((n) => n.trim());
+      return <span key={i} className="cite" title={`Source ${numbers.join(', ')}`}>[{numbers.join(', ')}]</span>;
     }
     if (part.startsWith('*') && part.endsWith('*') && part.length > 2) return <em key={i}>{part.slice(1, -1)}</em>;
     return part;

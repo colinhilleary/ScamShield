@@ -1,13 +1,14 @@
 import { useState } from 'react';
 
+import { CLEAR_CONFIRMATION } from '../../../shared/datasetLimits.js';
 import { api, errorMessage } from '../api.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { formatDate, plural } from '../format.js';
 import { useApiGet } from '../hooks.js';
+import DocumentTitle from './DocumentTitle.jsx';
 
 const SOURCE_TYPES = { file: 'File', url: 'Web page' };
 const STATUS_LABELS = { processed: 'Processed', failed: 'Failed', unprocessed: 'Not processed' };
-const CLEAR_CONFIRMATION = 'CLEAR'; // must match server/src/routes/documents.js
 
 /**
  * What's in the chatbot's dataset, with Administrator story 11's controls: reload or remove one document,
@@ -160,7 +161,7 @@ export default function KnowledgeBasePanel() {
               {documents.map((d) => (
                 <tr key={d.id}>
                   <td>
-                    {d.source_type === 'url' && d.source_url ? <a href={d.source_url} target="_blank" rel="noopener noreferrer">{d.title}</a> : d.title}
+                    <DocumentTitle document={d} />
                     {!d.enabled && <div className="help">Switched off: the chatbot is not using it</div>}
                   </td>
                   <td>{SOURCE_TYPES[d.source_type] ?? d.source_type}</td>

@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 
+import { MAX_CHAT_MESSAGE, MAX_HISTORY_MESSAGES, MAX_HISTORY_TEXT_LENGTH } from '../../../shared/datasetLimits.js';
 import { api, errorMessage } from '../api.js';
 import RichText from '../components/RichText.jsx';
+import SourceList from '../components/SourceList.jsx';
 import { useTitle } from '../useTitle.js';
 
 const SUGGESTIONS = [
@@ -21,38 +24,15 @@ const GENERAL_ANSWER_REASONS = {
   unavailable: 'our reference library is busy right now',
 };
 
-// The server keeps only this much of the conversation (MAX_HISTORY_* in server/src/routes/chat.js), so don't send
+// The server keeps only this much of the conversation, so don't send
 // more: a long chat would otherwise outgrow the request size limit.
-const HISTORY_MESSAGES = 10;
-const HISTORY_TEXT_LENGTH = 4000;
 
 /** The earlier conversation the server gives Gemini: real questions and answers, not the greeting, errors or "Thinking…". */
 function historyOf(messages) {
   return messages
     .filter((m) => m.id !== 0 && !m.pending && !m.failed)
-    .slice(-HISTORY_MESSAGES)
-    .map((m) => ({ role: m.who === 'user' ? 'user' : 'assistant', text: m.text.slice(0, HISTORY_TEXT_LENGTH) }));
-}
-
-/** Where a citation leads: the web page itself, or a download of the stored file. */
-function SourceLink({ source }) {
-  if (source.source_url) {
-    return (
-      <span>
-        <a href={source.source_url} target="_blank" rel="noopener noreferrer">{source.title}</a>
-        <span className="source-kind">Website, opens in a new tab</span>
-      </span>
-    );
-  }
-  if (source.document_id) {
-    return (
-      <span>
-        <a href={`/api/sources/${source.document_id}/file`} download>{source.title}</a>
-        <span className="source-kind">Document, downloads a copy</span>
-      </span>
-    );
-  }
-  return <span>{source.title}</span>;
+    .slice(-MAX_HISTORY_MESSAGES)
+    .map((m) => ({ role: m.who === 'user' ? 'user' : 'assistant', text: m.text.slice(0, MAX_HISTORY_TEXT_LENGTH) }));
 }
 
 function Message({ message }) {
@@ -67,23 +47,14 @@ function Message({ message }) {
     <div className={`msg msg-bot${message.failed ? ' msg-failed' : ''}`}>
       <span className="msg-who">ScamShield</span>
       {message.pending ? (
-        <span className="typing" role="status"><span /><span /><span /><span className="sr-only">Writing a reply…</span></span>
+        <p className="typing" role="status">Writing an answer…</p>
       ) : (
         <>
           {message.answerType === 'general' && (
             <p className="answer-label">General guidance: {GENERAL_ANSWER_REASONS[message.retrievalStatus] ?? 'no matching reference found'}</p>
           )}
           <RichText text={message.text} />
-          {message.sources?.length > 0 && (
-            <div className="chat-sources">
-              <h3>Sources</h3>
-              <ol>
-                {message.sources.map((source) => (
-                  <li key={source.id}><span className="cite">{source.number}</span><SourceLink source={source} /></li>
-                ))}
-              </ol>
-            </div>
-          )}
+          <SourceList sources={message.sources} />
         </>
       )}
     </div>
@@ -93,7 +64,9 @@ function Message({ message }) {
 export default function ChatPage() {
   useTitle('Ask a Question');
   const [messages, setMessages] = useState([{ id: 0, who: 'bot', text: GREETING }]);
-  const [input, setInput] = useState('');
+  // "Ask about this message" on the Check a Message page arrives with the question filled in, ready to send.
+  const { state } = useLocation();
+  const [input, setInput] = useState(state?.prefill ?? '');
   const [sending, setSending] = useState(false);
   const nextId = useRef(1);
   const windowRef = useRef(null);
@@ -107,6 +80,10 @@ export default function ChatPage() {
     const latest = questions[questions.length - 1];
     el.scrollTop = latest ? latest.offsetTop - 16 : el.scrollHeight; // .chat-window is position: relative
   }, [messages]);
+
+  useEffect(() => {
+    if (state?.prefill) inputRef.current?.focus();
+  }, [state]);
 
   async function send(text) {
     const question = text.trim();
@@ -162,7 +139,7 @@ export default function ChatPage() {
             id="chat-input"
             type="text"
             placeholder="Type your question here…"
-            maxLength={2000}
+            maxLength={MAX_CHAT_MESSAGE}
             required
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -186,7 +163,8 @@ export default function ChatPage() {
         <div className="safety-note">
           <p>
             <strong>We will never ask for your passwords.</strong>
-            Don't type bank numbers, PINs or one-time codes here. You don't need them to get help.
+            Don't type bank numbers, PINs or one-time codes here. You don't need them to get help, and if you do, we
+            take them out before your question reaches our AI.
           </p>
         </div>
       </aside>
