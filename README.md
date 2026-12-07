@@ -321,7 +321,7 @@ client/
   src/
     pages/            Chat, Scanner, Quiz, Login, Signup, DevTools, Dashboard
     components/       Layout (header, nav, "think you've been scammed?" footer), RoleRoute, ThemeToggle,
-                      ShieldMark, RichText (chat answer formatting), FormField, StoryList,
+                      ShieldMark, RichText (chat answer formatting), FormField,
                       DatasetManager, AddDocumentForm, DocumentCard, KnowledgeBasePanel
     auth/             AuthContext (current user)
     styles/site.css   Design tokens (colour, type, spacing; light + dark) and shared classes. Fonts are
@@ -334,7 +334,7 @@ shared/               Code used by both client and server: limits (datasetLimits
 | Chat | Main chatbot page: Gemini answers, using dataset passages when it finds good matches | 1-4 |
 | Check a Message | Paste a message or upload a screenshot, get a scam-likelihood result with highlighted warning signs and next steps | 13 |
 | Quiz | Scam aptitude quiz. Questions are in `server/src/seed/quizQuestions.js` | 14 |
-| `/dev` | Developer-only: story list and the dataset (add files and links, manage documents) | 5-9 |
+| `/dev` | Developer-only: the dataset (add files and links, manage documents), the cleaning preview, prompts by question type, and the accuracy check | 5-9 |
 | `/dashboard` | Administrator-only: monitor system performance, reload or clear the knowledge base, and view chat usage logs | 10-12 |
 
 The **System performance** panel refreshes every 30 seconds and shows request volume, average and 95th-percentile
@@ -358,7 +358,7 @@ sign-up validation returns `{ "errors": { "field": ["message"] } }`.
 | `GET /api/sources/:id/file` | anyone | Download the original file of a cited document (only while it is switched on) |
 | `POST /api/scan` `{text}` | anyone | `{text, level, label, summary, method, reasons: [{text, quote, sources}], highlights: [{start, end, reason}], sources}`. `level` is `low`, `medium` or `high`; `method` is `ai` or `rules`; `highlights` are character offsets into the returned `text` (the trimmed message), pointing at `reasons[reason]` |
 | `GET /api/quiz/questions`, `POST /api/quiz/submit` `{answers}` | anyone | Quiz (answers aren't sent until you submit) |
-| `GET /api/dev` | Developer | Developer stories |
+| `GET /api/dev/prompts`, `POST /api/dev/prompts/preview` `{message}` | Developer | Every question type, and the prompt a question would get (story 8) |
 | `POST /api/dev/accuracy` | Developer | Run the accuracy check (story 9); streams one JSON result per line |
 | `GET /api/documents` | Developer, Administrator | Every document with its status |
 | `POST /api/documents/upload` (multipart: `file`, optional `title`, `category`, `description`, `enabled`) | Developer, Administrator | Add a .pdf, .txt or .md file |
@@ -369,7 +369,7 @@ sign-up validation returns `{ "errors": { "field": ["message"] } }`.
 | `POST /api/documents/:id/reload`, `POST /api/documents/reload` | Developer, Administrator | Reload one document, or all of them |
 | `POST /api/documents/clear` `{confirm: "CLEAR"}` | Administrator | Delete every document, passage and stored file |
 | `POST /api/documents/preview` (multipart `file`, or `{url}`, or `{text, format?: "markdown"}`) | Developer, Administrator | Show what cleaning does, without saving anything |
-| `GET /api/dashboard` | Administrator | Admin stories |
+| `GET /api/dashboard/logs?days=7` | Administrator | Usage logs: question counts, response times, failures and recent questions (story 12) |
 | `GET /api/dashboard/performance?days=7` | Administrator | API latency, server errors, and chat retrieval fallbacks over a rolling 1–30 day window |
 
 Sessions use an httpOnly cookie holding a random id, stored in the `sessions` table. State-changing requests

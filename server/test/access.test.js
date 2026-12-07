@@ -18,29 +18,29 @@ describe('role-based access', () => {
 
   it('asks anonymous visitors to log in for staff pages', async () => {
     const c = t.client();
-    assert.equal((await c.get('/api/dev')).status, 401);
-    assert.equal((await c.get('/api/dashboard')).status, 401);
+    assert.equal((await c.get('/api/dev/prompts')).status, 401);
+    assert.equal((await c.get('/api/dashboard/logs')).status, 401);
   });
 
   it('forbids End Users from staff pages', async () => {
     const c = t.client();
     await c.loginAs(t.db, ROLES.END_USER);
-    assert.equal((await c.get('/api/dev')).status, 403);
-    assert.equal((await c.get('/api/dashboard')).status, 403);
+    assert.equal((await c.get('/api/dev/prompts')).status, 403);
+    assert.equal((await c.get('/api/dashboard/logs')).status, 403);
   });
 
   it('lets Developers into developer tools only', async () => {
     const c = t.client();
     await c.loginAs(t.db, ROLES.DEVELOPER);
-    assert.equal((await c.get('/api/dev')).status, 200);
-    assert.equal((await c.get('/api/dashboard')).status, 403);
+    assert.equal((await c.get('/api/dev/prompts')).status, 200);
+    assert.equal((await c.get('/api/dashboard/logs')).status, 403);
   });
 
   it('lets Administrators into the dashboard only', async () => {
     const c = t.client();
     await c.loginAs(t.db, ROLES.ADMINISTRATOR);
-    assert.equal((await c.get('/api/dashboard')).status, 200);
-    assert.equal((await c.get('/api/dev')).status, 403);
+    assert.equal((await c.get('/api/dashboard/logs')).status, 200);
+    assert.equal((await c.get('/api/dev/prompts')).status, 403);
   });
 
   it('returns 404 JSON for unknown API routes', async () => {
