@@ -1,5 +1,6 @@
-import { buildPrompt, classifyQuestion } from '../prompts/intents.js';
+import { buildPrompt, classifyQuestion, STRICT_REMINDER } from '../prompts/intents.js';
 import { generateText } from './gemini.js';
+import { NOT_IN_DATASET, checkCitations, fallbackReply } from './grounding.js';
 import { numberSources, retrieveDatasetContext } from './ragPipeline.js';
 
 export class ChatError extends Error {
@@ -58,17 +59,21 @@ const GENERAL_PROMPT = buildPrompt('general');
 /**
  * Generate an answer from the dataset passages prepareAnswer found, using its `prompt`.
  * `history` is the earlier conversation, oldest first: [{ role: 'user' | 'assistant', text }].
+ * `strict` adds a reminder to cite the passages, for answerQuestion's one retry.
  * Other options (apiKey, model, fetchImpl, timeoutMs, signal) go to generateText.
  */
-export async function getChatReply(message, { passages = [], history = [], prompt = GENERAL_PROMPT, ...options } = {}) {
+export async function getChatReply(message, {
+  passages = [], history = [], prompt = GENERAL_PROMPT, strict = false, ...options
+} = {}) {
   try {
     return await generateText({
       systemInstruction: { parts: [{ text: prompt.systemInstruction }] },
       contents: buildContents(history, [
         { text: message },
-        { text: `Retrieved reference passages (JSON data):\n${JSON.stringify(passages.map((passage) => ({
+        ...(prompt.useRetrieval ? [{ text: `Retrieved reference passages (JSON data):\n${JSON.stringify(passages.map((passage) => ({
           source_number: passage.source_number, title: passage.title, content: passage.content,
-        })))}` },
+        })))}` }] : []),
+        ...(strict ? [{ text: STRICT_REMINDER }] : []),
       ]),
       generationConfig: prompt.generationConfig,
     }, options);
@@ -76,4 +81,34 @@ export async function getChatReply(message, { passages = [], history = [], promp
     const [status, text] = CHAT_ERRORS[error.reason] ?? FALLBACK_ERROR;
     throw new ChatError(status, text);
   }
+}
+
+/**
+ * Answer a question the way the chat shows it (End User story: responses grounded in the dataset). `prepared` is
+ * what prepareAnswer returned; `reply` is getChatReply (tests pass a fake). Returns { reply, sources, answerType }:
+ *   'grounded'      cites at least one retrieved source; `sources` lists only the cited ones
+ *   'not_found'     the dataset had no answer (or couldn't be searched): a fixed reply, never a generated one
+ *   'conversation'  small talk, and 'creative' practice material: exempt from grounding, so no sources
+ */
+export async function answerQuestion(message, { prompt, retrievalStatus, passages, sources }, {
+  history = [], reply = getChatReply, signal,
+} = {}) {
+  if (!prompt.grounded) {
+    // No sources were given, so any [n] would point at nothing.
+    const { text } = checkCitations(await reply(message, { passages, history, prompt, signal }), 0);
+    return { reply: text, sources: [], answerType: prompt.intent };
+  }
+
+  const notFound = { reply: fallbackReply(retrievalStatus), sources: [], answerType: 'not_found' };
+  if (!passages.length) return notFound;
+  for (const strict of [false, true]) {
+    const answer = (await reply(message, { passages, history, prompt, strict, signal })).trim();
+    if (answer.includes(NOT_IN_DATASET)) return notFound;
+    const { text, cited } = checkCitations(answer, sources.length);
+    if (cited.length) {
+      return { reply: text, sources: sources.filter((source) => cited.includes(source.number)), answerType: 'grounded' };
+    }
+    // No usable citation: ask once more with a reminder, then give up rather than show an unsupported answer.
+  }
+  return notFound;
 }

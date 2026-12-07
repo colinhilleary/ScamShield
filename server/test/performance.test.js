@@ -69,11 +69,14 @@ it('saves completed responses to Supabase and serves its summary to administrato
   }) });
   const server = await startTestServer({
     performanceStore,
-    chatRetrieve: async (message) => ({ passages: [], status: message === 'fallback' ? 'unavailable' : 'not_configured' }),
+    // A matching passage, so the reply is asked for (grounded questions without one get a fixed reply instead).
+    chatRetrieve: async (message) => (message === 'fallback'
+      ? { passages: [], status: 'unavailable' }
+      : { passages: [{ source_key: 'file:a.txt', title: 'A', source_url: '', content: 'A passage.' }], status: 'connected' }),
     chatReply: async (message) => {
       if (message === 'timeout') throw new ChatError(504, 'Timed out.');
       if (message === 'crash') throw new Error('Unexpected error.');
-      return 'OK';
+      return 'OK [1]';
     },
   });
   t.after(async () => {

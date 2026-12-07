@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { AccuracyCheckError, KINDS, citedNumbers, findSource, runAccuracyCheck, scoreQuestion } from '../src/services/accuracy.js';
 import { buildPrompt, classifyQuestion } from '../src/prompts/intents.js';
 import { ChatError } from '../src/services/chat.js';
+import { NOT_FOUND_REPLY } from '../src/services/grounding.js';
 import { CHAT_QUESTIONS } from '../src/services/chatQuestions.js';
 import { numberSources } from '../src/services/ragPipeline.js';
 import { ROLES } from '../src/roles.js';
@@ -126,6 +127,15 @@ describe('accuracy check: running the questions', () => {
     assert.deepEqual(prompts, questions.map((question) => buildPrompt(classifyQuestion(question.question).intent)));
   });
 
+  it('grounds answers like the chat: an answer that never cites a passage counts as the fixed "not found" reply', async () => {
+    const calls = [];
+    const uncited = async (message, { strict }) => { calls.push(strict); return 'Never pay with gift cards: it is a scam.'; };
+    const { results } = await runAccuracyCheck({ questions: [giftCards], retrieve: connected, reply: uncited, ...fast });
+    assert.deepEqual(calls, [false, true]);
+    assert.equal(results[0].reply, NOT_FOUND_REPLY);
+    assert.equal(results[0].status, 'miss');
+  });
+
   it('redacts the question before searching, like the chat does', async () => {
     const searched = [];
     const withCode = { ...greeting, question: 'My code is 482913, hello' };
@@ -211,7 +221,8 @@ describe('accuracy check: POST /api/dev/accuracy', () => {
   });
 
   it('reports a knowledge base that is not connected', async () => {
-    const t = await startTestServer({ accuracyCheck: (options) => runAccuracyCheck({ ...options, questions: [greeting] }) });
+    // A question that searches: a greeting is small talk, which never searches the knowledge base.
+    const t = await startTestServer({ accuracyCheck: (options) => runAccuracyCheck({ ...options, questions: [giftCards] }) });
     try {
       const dev = t.client();
       await dev.loginAs(t.db, ROLES.DEVELOPER);

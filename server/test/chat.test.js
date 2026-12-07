@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { buildPrompt, STRICT_REMINDER } from '../src/prompts/intents.js';
 import { getChatReply } from '../src/services/chat.js';
 import { geminiAnswer, geminiReply } from './helpers.js';
 
@@ -58,6 +59,20 @@ describe('getChatReply conversation history', () => {
     const { contents } = gemini.requests[0].body;
     assert.deepEqual(contents.map((content) => content.role), ['user']);
     assert.deepEqual(textsOf(contents[0]).slice(0, 3), ['First question', 'Second question (the first reply failed)', 'Third question']);
+  });
+});
+
+describe('getChatReply grounding', () => {
+  it('adds the reminder to cite the passages on the retry', async () => {
+    const gemini = fakeGemini();
+    await getChatReply('Is this a scam?', { apiKey: 'test-key', fetchImpl: gemini.fetchImpl, strict: true });
+    assert.equal(textsOf(gemini.requests[0].body.contents[0]).at(-1), STRICT_REMINDER);
+  });
+
+  it('sends no passages for a type that does not search, such as a creative request', async () => {
+    const gemini = fakeGemini();
+    await getChatReply('Write a practice script', { apiKey: 'test-key', fetchImpl: gemini.fetchImpl, prompt: buildPrompt('creative') });
+    assert.deepEqual(textsOf(gemini.requests[0].body.contents[0]), ['Write a practice script']);
   });
 });
 

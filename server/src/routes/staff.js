@@ -7,29 +7,12 @@ import { AccuracyCheckError, runAccuracyCheck } from '../services/accuracy.js';
 import { SupabaseError } from '../supabase/client.js';
 import { getUsageLogs } from '../usageLogs.js';
 
-// Developer user stories (handout #5-9). Add a `path` once a feature page exists.
-const DEVELOPER_STORIES = [
-  { number: 5, title: 'Define and update the dataset used by the RAG system', path: '/dev#dataset' },
-  { number: 6, title: 'Ingest data using at least two distinct methods', path: '/dev#dataset' },
-  { number: 7, title: 'Clean and preprocess data before ingestion', path: '/dev#preview-cleaning' },
-  { number: 8, title: 'Select or construct prompts dynamically by question type', path: '/dev#prompts' },
-  { number: 9, title: 'Test response accuracy against known questions', path: '/dev#accuracy' },
-];
-
-// Administrator user stories (handout #10-12).
-const ADMIN_STORIES = [
-  { number: 10, title: 'Monitor system performance (latency, failures)', path: '/dashboard#system-performance' },
-  { number: 11, title: "Manually clear or reload the chatbot's knowledge base", path: '/dashboard#knowledge-base' },
-  { number: 12, title: 'View basic usage logs (queries, timestamps, response times)', path: '/dashboard#usage-logs' }
-];
-
 /**
  * `accuracyCheck` runs Developer story 9's known questions (runAccuracyCheck in services/accuracy.js); tests pass a fake.
  */
 export function developerRoutes({ accuracyCheck = runAccuracyCheck } = {}) {
   const router = Router();
   router.use(requireRole(ROLES.DEVELOPER));
-  router.get('/', (_req, res) => res.json({ stories: DEVELOPER_STORIES }));
 
   // Developer story 8: every question type, and what prompt a given question would get.
   const promptTypes = { intents: Object.entries(INTENTS).map(([id, template]) => ({ id, ...template })) };
@@ -70,7 +53,6 @@ export function developerRoutes({ accuracyCheck = runAccuracyCheck } = {}) {
 export function dashboardRoutes({ db, performanceStore }) {
   const router = Router();
   router.use(requireRole(ROLES.ADMINISTRATOR));
-  router.get('/', (_req, res) => res.json({ stories: ADMIN_STORIES }));
   router.get('/performance', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {

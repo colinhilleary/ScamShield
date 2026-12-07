@@ -16,13 +16,10 @@ const SUGGESTIONS = [
 
 const GREETING = "Hello! I'm here to help you stay safe from scams. Ask me about a call, email or text that worried you, or what to do if you've already paid someone.";
 
-// Why an answer is general guidance, by the server's retrievalStatus (see server/src/services/ragPipeline.js).
-// 'connected' means the search ran but nothing matched well enough.
-const GENERAL_ANSWER_REASONS = {
-  connected: 'no matching reference found',
-  not_configured: 'our reference library is not connected',
-  unavailable: 'our reference library is busy right now',
-  skipped: 'this kind of request does not use our reference library',
+// Answers that don't come from the reference library say so (answerType: see answerQuestion in server/src/services/chat.js).
+// 'grounded' answers show their sources instead, and 'not_found' replies explain themselves.
+const UNGROUNDED_LABELS = {
+  creative: 'Practice material: not taken from our reference library',
 };
 
 // The server keeps only this much of the conversation, so don't send
@@ -51,10 +48,8 @@ function Message({ message }) {
         <p className="typing" role="status">Writing an answer…</p>
       ) : (
         <>
-          {message.intent && message.intent !== 'general' && <p className="answer-label">{message.intentLabel}</p>}
-          {message.answerType === 'general' && (
-            <p className="answer-label">General guidance: {GENERAL_ANSWER_REASONS[message.retrievalStatus] ?? 'no matching reference found'}</p>
-          )}
+          {message.intent && !['general', 'conversation'].includes(message.intent) && <p className="answer-label">{message.intentLabel}</p>}
+          {UNGROUNDED_LABELS[message.answerType] && <p className="answer-label">{UNGROUNDED_LABELS[message.answerType]}</p>}
           <RichText text={message.text} />
           <SourceList sources={message.sources} />
         </>
