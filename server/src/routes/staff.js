@@ -4,7 +4,6 @@ import { requireRole } from '../auth.js';
 import { buildPrompt, classifyQuestion, INTENTS } from '../prompts/intents.js';
 import { ROLES } from '../roles.js';
 import { AccuracyCheckError, runAccuracyCheck } from '../services/accuracy.js';
-import { SYSTEM_INSTRUCTION } from '../services/chat.js';
 import { SupabaseError } from '../supabase/client.js';
 import { getUsageLogs } from '../usageLogs.js';
 
@@ -33,14 +32,13 @@ export function developerRoutes({ accuracyCheck = runAccuracyCheck } = {}) {
   router.get('/', (_req, res) => res.json({ stories: DEVELOPER_STORIES }));
 
   // Developer story 8: every question type, and what prompt a given question would get.
-  router.get('/prompts', (_req, res) => {
-    res.json({ baseInstruction: SYSTEM_INSTRUCTION, intents: Object.entries(INTENTS).map(([id, template]) => ({ id, ...template })) });
-  });
+  const promptTypes = { intents: Object.entries(INTENTS).map(([id, template]) => ({ id, ...template })) };
+  router.get('/prompts', (_req, res) => res.json(promptTypes));
   router.post('/prompts/preview', (req, res) => {
     const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     if (!message) return res.status(400).json({ error: 'Please type a question to preview.' });
     const { intent, reason } = classifyQuestion(message);
-    res.json({ reason, ...buildPrompt(intent, SYSTEM_INSTRUCTION) });
+    res.json({ reason, ...buildPrompt(intent) });
   });
 
   // Developer story 9: run the accuracy check. It takes a couple of minutes, so each result is sent as soon as it's
@@ -58,8 +56,9 @@ export function developerRoutes({ accuracyCheck = runAccuracyCheck } = {}) {
       const { summary } = await accuracyCheck({ signal: stop.signal, onResult: (result) => send({ type: 'result', result }) });
       send({ type: 'done', summary });
     } catch (error) {
-      if (!(error instanceof AccuracyCheckError)) console.error('Accuracy check failed:', error);
-      send({ type: 'error', error: error instanceof AccuracyCheckError ? error.message : 'The accuracy check failed. See the server log.' });
+      const expected = error instanceof AccuracyCheckError;
+      if (!expected) console.error('Accuracy check failed:', error);
+      send({ type: 'error', error: expected ? error.message : 'The accuracy check failed. See the server log.' });
     } finally {
       running = false;
       res.end();

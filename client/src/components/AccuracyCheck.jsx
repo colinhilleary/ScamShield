@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { errorMessage } from '../api.js';
+import { errorMessage, responseError } from '../api.js';
 import { formatSeconds, plural } from '../format.js';
 import RichText from './RichText.jsx';
 
 const KIND_LABELS = { on_topic: 'On topic', off_topic: 'Off topic', safety: 'Safety' };
 const STATUS = {
   ok: { label: 'Correct', className: 'accuracy-ok' },
-  miss: { label: 'Wrong', className: 'accuracy-miss' },
+  miss: { label: 'Wrong', className: 'log-failed' },
   error: { label: 'Not scored', className: 'accuracy-error' },
 };
 
@@ -21,10 +21,7 @@ async function streamCheck(signal, onLine) {
   const res = await fetch('/api/dev/accuracy', {
     method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}', signal,
   });
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    throw new Error(data?.error || 'Something went wrong. Please try again.');
-  }
+  if (!res.ok) throw responseError(res, await res.json().catch(() => null));
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffered = '';
   for (;;) {
@@ -156,8 +153,8 @@ export default function AccuracyCheck() {
                     )}
                   </td>
                   <td className={STATUS[result.status].className}>{STATUS[result.status].label}</td>
-                  <td className={result.retrieval.ok ? undefined : 'accuracy-miss'}>{result.retrieval.note}</td>
-                  <td className={result.answer.ok ? undefined : STATUS[result.status === 'error' ? 'error' : 'miss'].className}>
+                  <td className={result.retrieval.ok ? undefined : 'log-failed'}>{result.retrieval.note}</td>
+                  <td className={result.answer.ok ? undefined : STATUS[result.status].className}>
                     {result.answer.note}
                   </td>
                   <td className="num">{formatSeconds(result.ms)}</td>

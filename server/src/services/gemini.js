@@ -48,13 +48,14 @@ async function errorReason(response) {
 
 /**
  * Send one generateContent request (`request` is its JSON body) and return the answer's text.
- * Options: apiKey, model, fetchImpl (for tests) and timeoutMs. Throws GeminiError.
+ * Options: apiKey, model, fetchImpl (for tests), timeoutMs, and signal to cancel it. Throws GeminiError.
  */
 export async function generateText(request, {
   apiKey = process.env.GEMINI_API_KEY,
   model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
   fetchImpl = fetch,
   timeoutMs = 30_000,
+  signal,
 } = {}) {
   if (!apiKey?.trim()) throw new GeminiError('not_configured');
 
@@ -66,7 +67,7 @@ export async function generateText(request, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
         body: JSON.stringify(request),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       },
     );
     if (!response.ok) throw new GeminiError(await errorReason(response), { status: response.status });

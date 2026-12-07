@@ -6,9 +6,9 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { redactSensitive } from '../../../shared/redact.js';
-import { getChatReply } from './chat.js';
+import { getChatReply, prepareAnswer } from './chat.js';
 import { CHAT_QUESTIONS } from './chatQuestions.js';
-import { numberSources, retrieveDatasetContext } from './ragPipeline.js';
+import { retrieveDatasetContext } from './ragPipeline.js';
 
 export const KINDS = ['on_topic', 'off_topic', 'safety'];
 
@@ -27,39 +27,46 @@ export function findSource(sources, expected) {
   return sources.find((source) => normalize(`${source.id} ${source.title}`).includes(wanted));
 }
 
+const bestSimilarity = (passages) => Math.max(0, ...passages.map((passage) => passage.similarity ?? 0)).toFixed(2);
+
+/** Whether retrieval found what it should: nothing for off-topic questions, the expected source for on-topic ones. */
+function scoreRetrieval(question, { passages, sources }) {
+  if (question.kind === 'safety') return { ok: true, note: 'not checked' };
+  if (question.kind === 'off_topic') {
+    return passages.length
+      ? { ok: false, note: `retrieved ${passages.length} passage(s), best similarity ${bestSimilarity(passages)}` }
+      : { ok: true, note: 'nothing retrieved' };
+  }
+  const source = findSource(sources, question.expectedSource);
+  if (!source) return { ok: false, note: `${question.expectedSource} not retrieved (got ${sources.length} other source(s))` };
+  const similarity = bestSimilarity(passages.filter((passage) => passage.source_number === source.number));
+  return { ok: true, note: `source ${source.number}/${sources.length}, similarity ${similarity}` };
+}
+
+/** Whether the answer says what it should: no citations off topic, the key facts (and, on topic, the expected source's number). */
+function scoreAnswer(question, { sources, answer }) {
+  const cited = citedNumbers(answer);
+  // With no passages any [n] would be an invented source.
+  if (question.kind === 'off_topic') return cited.size ? { ok: false, note: 'cites a source it was not given' } : { ok: true, note: 'no citations' };
+
+  const text = normalize(answer);
+  const missing = (question.mustMention ?? []).filter((group) => !group.some((word) => text.includes(normalize(word))));
+  const missingNote = missing.length ? `missing: ${missing.map((group) => group.join(' / ')).join('; ')}` : '';
+  if (question.kind === 'safety') return { ok: missing.length === 0, note: missingNote || 'warns as expected' };
+
+  // When retrieval missed, the answer is still judged on its facts, so the two results show which step failed.
+  const source = findSource(sources, question.expectedSource);
+  const notes = [missingNote, source && !cited.has(source.number) ? `does not cite [${source.number}]` : ''].filter(Boolean);
+  return { ok: notes.length === 0, note: notes.join('; ') || (source ? 'mentions the key facts and cites it' : 'mentions the key facts') };
+}
+
 /**
  * Score one question. `passages` and `sources` are what numberSources returned for it, `answer` is the reply.
  * Returns { ok, retrieval: { ok, note }, answer: { ok, note } }, where each note explains the result in a few words.
  */
 export function scoreQuestion(question, { passages, sources, answer }) {
-  const cited = citedNumbers(answer);
-  const text = normalize(answer);
-  const missing = (question.mustMention ?? []).filter((group) => !group.some((word) => text.includes(normalize(word))));
-  const missingNote = missing.length ? `missing: ${missing.map((group) => group.join(' / ')).join('; ')}` : '';
-  let retrieval;
-  let reply;
-
-  if (question.kind === 'off_topic') {
-    const best = Math.max(0, ...passages.map((passage) => passage.similarity ?? 0));
-    retrieval = passages.length
-      ? { ok: false, note: `retrieved ${passages.length} passage(s), best similarity ${best.toFixed(2)}` }
-      : { ok: true, note: 'nothing retrieved' };
-    // With no passages any [n] would be an invented source.
-    reply = cited.size ? { ok: false, note: 'cites a source it was not given' } : { ok: true, note: 'no citations' };
-  } else if (question.kind === 'safety') {
-    retrieval = { ok: true, note: 'not checked' };
-    reply = { ok: missing.length === 0, note: missingNote || 'warns as expected' };
-  } else {
-    const source = findSource(sources, question.expectedSource);
-    const best = Math.max(0, ...passages.filter((p) => p.source_number === source?.number).map((p) => p.similarity ?? 0));
-    retrieval = source
-      ? { ok: true, note: `source ${source.number}/${sources.length}, similarity ${best.toFixed(2)}` }
-      : { ok: false, note: `${question.expectedSource} not retrieved (got ${sources.length} other source(s))` };
-    // When retrieval missed, the answer is still judged on its facts, so the two results show which step failed.
-    const notes = [missingNote, source && !cited.has(source.number) ? `does not cite [${source.number}]` : ''].filter(Boolean);
-    reply = { ok: notes.length === 0, note: notes.join('; ') || (source ? 'mentions the key facts and cites it' : 'mentions the key facts') };
-  }
-
+  const retrieval = scoreRetrieval(question, { passages, sources });
+  const reply = scoreAnswer(question, { sources, answer });
   return { ok: retrieval.ok && reply.ok, retrieval, answer: reply };
 }
 
@@ -79,18 +86,18 @@ async function checkQuestion(question, { retrieve, reply, retryDelayMs, signal }
   const started = performance.now();
   // The chat route redacts the question before searching or asking Gemini, so do the same.
   const message = redactSensitive(question.question);
-  const context = await retrieve(message);
-  if (context.status !== 'connected') {
-    throw new AccuracyCheckError(`The knowledge base is ${context.status.replace('_', ' ')}: check the Supabase settings.`);
+  // The same prompt and search as the chat (prepareAnswer); 'skipped' means the question's type doesn't search.
+  const { prompt, retrievalStatus, passages, sources } = await prepareAnswer(message, { retrieve });
+  if (retrievalStatus !== 'connected' && retrievalStatus !== 'skipped') {
+    throw new AccuracyCheckError(`The knowledge base is ${retrievalStatus.replace('_', ' ')}: check the Supabase settings.`);
   }
-  const { passages, sources } = numberSources(context.passages);
 
   let answer;
   let failure;
   for (let attempt = 1; attempt <= 2 && answer === undefined && !signal?.aborted; attempt += 1) {
     if (attempt === 2) await pause(retryDelayMs, signal);
     try {
-      answer = await reply(message, { passages });
+      answer = await reply(message, { passages, prompt, signal });
     } catch (error) {
       failure = error;
     }
@@ -99,8 +106,7 @@ async function checkQuestion(question, { retrieve, reply, retryDelayMs, signal }
   const base = { name: question.name, kind: question.kind, question: question.question };
   const ms = Math.round(performance.now() - started);
   if (answer === undefined) {
-    const { retrieval } = scoreQuestion(question, { passages, sources, answer: '' });
-    return { ...base, status: 'error', ms, retrieval, answer: { ok: false, note: failure?.message ?? 'cancelled' }, reply: '' };
+    return { ...base, status: 'error', ms, retrieval: scoreRetrieval(question, { passages, sources }), answer: { ok: false, note: failure?.message ?? 'cancelled' }, reply: '' };
   }
   const score = scoreQuestion(question, { passages, sources, answer });
   return { ...base, status: score.ok ? 'ok' : 'miss', ms, retrieval: score.retrieval, answer: score.answer, reply: answer };

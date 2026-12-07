@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { buildPrompt, classifyQuestion, INTENTS } from '../src/prompts/intents.js';
+import { buildPrompt, classifyQuestion, INTENTS, SYSTEM_INSTRUCTION } from '../src/prompts/intents.js';
 import { ROLES } from '../src/roles.js';
-import { SYSTEM_INSTRUCTION } from '../src/services/chat.js';
 import { startTestServer } from './helpers.js';
 
 const EXAMPLES = [
@@ -53,18 +52,18 @@ describe('classifyQuestion', () => {
 
 describe('buildPrompt', () => {
   it('adds the question type instructions to the shared safety instruction', () => {
-    const prompt = buildPrompt('scam_check', SYSTEM_INSTRUCTION);
+    const prompt = buildPrompt('scam_check');
     assert.ok(prompt.systemInstruction.startsWith(SYSTEM_INSTRUCTION));
     assert.ok(prompt.systemInstruction.includes(INTENTS.scam_check.instructions));
     assert.equal(prompt.generationConfig.temperature, INTENTS.scam_check.temperature);
   });
 
   it('uses only the shared instruction for general questions', () => {
-    assert.equal(buildPrompt('general', SYSTEM_INSTRUCTION).systemInstruction, SYSTEM_INSTRUCTION);
+    assert.equal(buildPrompt('general').systemInstruction, SYSTEM_INSTRUCTION);
   });
 
   it('falls back to general for an unknown type', () => {
-    assert.equal(buildPrompt('nonsense', SYSTEM_INSTRUCTION).intent, 'general');
+    assert.equal(buildPrompt('nonsense').intent, 'general');
   });
 });
 
@@ -89,8 +88,8 @@ describe('chat uses the prompt for the question type', () => {
     const res = await t.client().post('/api/chat/send', { message: 'Is this a scam?' });
     assert.equal(res.body.intent, 'scam_check');
     assert.equal(res.body.intentLabel, 'Scam check');
-    assert.ok(seen.systemInstruction.includes(INTENTS.scam_check.instructions));
-    assert.equal(seen.generationConfig.temperature, INTENTS.scam_check.temperature);
+    assert.ok(seen.prompt.systemInstruction.includes(INTENTS.scam_check.instructions));
+    assert.equal(seen.prompt.generationConfig.temperature, INTENTS.scam_check.temperature);
     assert.equal(searched, true);
   });
 
@@ -122,7 +121,6 @@ describe('developer prompt tools', () => {
     const res = await dev.get('/api/dev/prompts');
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.intents.map((intent) => intent.id), Object.keys(INTENTS));
-    assert.equal(res.body.baseInstruction, SYSTEM_INSTRUCTION);
   });
 
   it('previews the prompt for a question', async () => {

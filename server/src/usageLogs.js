@@ -3,10 +3,14 @@
 // the answer took, whether it worked (the HTTP status), and a short summary of the question. The full question
 // is never stored, and the summary has card numbers, codes, email addresses and phone numbers taken out.
 import { redactSensitive } from '../../shared/redact.js';
+import { INTENTS } from './prompts/intents.js';
 
 const RECENT_LIMIT = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SUMMARY_LENGTH = 80;
+
+/** A question type as the dashboard shows it, e.g. 'Scam check'; null for rows logged before types were. */
+const intentLabel = (intent) => INTENTS[intent]?.label ?? null;
 
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const PHONE = /(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\b\d{3}[\s.-])\d{3}[\s.-]\d{4}\b/g;
@@ -52,9 +56,9 @@ export function logChatQuery(db, { userId = null, responseMs, httpStatus, questi
  * @returns {{ days: number,
  *   summary: { total: number, avgMs: number, failures: number },
  *   perDay: Array<{ day: string, count: number }>,
- *   perIntent: Array<{ intent: string | null, count: number }>,
+ *   perIntent: Array<{ intent: string | null, intentLabel: string | null, count: number }>,
  *   recent: Array<{ id: number, createdAt: number, userId: number | null, responseMs: number,
- *     httpStatus: number | null, question: string | null, intent: string | null }> }}
+ *     httpStatus: number | null, question: string | null, intent: string | null, intentLabel: string | null }> }}
  */
 export function getUsageLogs(db, { days = 7, now = Date.now() } = {}) {
   days = Math.min(90, Math.max(1, Number.parseInt(days, 10) || 7));
@@ -78,7 +82,7 @@ export function getUsageLogs(db, { days = 7, now = Date.now() } = {}) {
        FROM chat_logs WHERE created_at BETWEEN ? AND ? GROUP BY intent ORDER BY count DESC, intent`,
     )
     .all(since, now)
-    .map((row) => ({ intent: row.intent, count: row.count }));
+    .map((row) => ({ intent: row.intent, intentLabel: intentLabel(row.intent), count: row.count }));
 
   const recent = db
     .prepare(
@@ -95,6 +99,7 @@ export function getUsageLogs(db, { days = 7, now = Date.now() } = {}) {
       httpStatus: row.http_status,
       question: row.question,
       intent: row.intent,
+      intentLabel: intentLabel(row.intent),
     }));
 
   return {

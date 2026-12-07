@@ -1,25 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { api, errorMessage } from '../api.js';
+import { useApiGet } from '../hooks.js';
+import FormField from './FormField.jsx';
 
 export default function PromptTesterPanel() {
-  const [templates, setTemplates] = useState(null);
-  const [loadError, setLoadError] = useState('');
+  const { data: templates, error: loadError } = useApiGet('/api/dev/prompts');
   const [question, setQuestion] = useState('');
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState('');
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .get('/api/dev/prompts')
-      .then((data) => !cancelled && setTemplates(data))
-      .catch((e) => !cancelled && setLoadError(errorMessage(e)));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   async function handlePreview(event) {
     event.preventDefault();
@@ -44,16 +34,14 @@ export default function PromptTesterPanel() {
       </p>
 
       <form onSubmit={handlePreview}>
-        <div className="field">
-          <label htmlFor="prompt-question">Try a question</label>
-          <input
-            type="text"
-            id="prompt-question"
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="How do gift card scams work?…"
-          />
-        </div>
+        <FormField
+          id="prompt-question"
+          label="Try a question"
+          type="text"
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder="How do gift card scams work?…"
+        />
         <button type="submit" className="btn" disabled={busy || !question.trim()}>
           {busy ? 'Previewing…' : 'Preview prompt'}
         </button>

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { AccuracyCheckError, KINDS, citedNumbers, findSource, runAccuracyCheck, scoreQuestion } from '../src/services/accuracy.js';
+import { buildPrompt, classifyQuestion } from '../src/prompts/intents.js';
 import { ChatError } from '../src/services/chat.js';
 import { CHAT_QUESTIONS } from '../src/services/chatQuestions.js';
 import { numberSources } from '../src/services/ragPipeline.js';
@@ -116,6 +117,13 @@ describe('accuracy check: running the questions', () => {
     assert.equal(results[0].reply, 'Never pay with gift cards: it is a scam [1].');
     assert.deepEqual(summary.kinds.on_topic, { asked: 1, errors: 0, scored: 1, retrieval: 1, answer: 1, correct: 1 });
     assert.deepEqual({ scored: summary.scored, correct: summary.correct, errors: summary.errors }, { scored: 2, correct: 2, errors: 0 });
+  });
+
+  it('asks with the prompt the chat would use for the question type', async () => {
+    const prompts = [];
+    const reply = async (message, { prompt }) => { prompts.push(prompt); return goodReply(message); };
+    await runAccuracyCheck({ questions, retrieve: connected, reply, ...fast });
+    assert.deepEqual(prompts, questions.map((question) => buildPrompt(classifyQuestion(question.question).intent)));
   });
 
   it('redacts the question before searching, like the chat does', async () => {

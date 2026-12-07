@@ -2,9 +2,8 @@ import { Router } from 'express';
 
 import { MAX_CHAT_MESSAGE, MAX_HISTORY_MESSAGES, MAX_HISTORY_TEXT_LENGTH } from '../../../shared/datasetLimits.js';
 import { redactSensitive } from '../../../shared/redact.js';
-import { buildPrompt, classifyQuestion } from '../prompts/intents.js';
-import { ChatError, getChatReply, SYSTEM_INSTRUCTION } from '../services/chat.js';
-import { numberSources, retrieveDatasetContext } from '../services/ragPipeline.js';
+import { ChatError, getChatReply, prepareAnswer } from '../services/chat.js';
+import { retrieveDatasetContext } from '../services/ragPipeline.js';
 import { logChatQuery } from '../usageLogs.js';
 
 // Conversation memory: the client sends the earlier turns with each question. Only the most recent
@@ -44,30 +43,28 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
     const previousQuestion = history.findLast((turn) => turn.role === 'user')?.text;
     const retrievalQuery = previousQuestion ? `${previousQuestion}\n${message}` : message;
 
-    // Developer story 8: the question's type picks extra instructions and settings, and whether to search at all.
-    const prompt = buildPrompt(classifyQuestion(message).intent, SYSTEM_INSTRUCTION);
-
     // Usage log (Administrator stories 10 and 12): time every valid question and record whether it failed.
     const started = performance.now();
     let httpStatus = 500; // stays 500 if something crashes
+    let intent = null;
     try {
-      const context = prompt.useRetrieval ? await retrieve(retrievalQuery) : { passages: [], status: 'skipped' };
-      const { passages, sources } = numberSources(context.passages);
+      // The question's type (Developer story 8) picks its prompt, and whether to search the dataset at all.
+      const { prompt, retrievalStatus, passages, sources } = await prepareAnswer(message, { retrievalQuery, retrieve });
+      intent = prompt.intent;
       // Greetings and general questions still reach Gemini when retrieval has no match.
-      const answer = await reply(message, { passages, history, systemInstruction: prompt.systemInstruction,
-        generationConfig: prompt.generationConfig });
+      const answer = await reply(message, { passages, history, prompt });
       httpStatus = 200;
-      res.locals.retrievalUnavailable = context.status === 'unavailable';
+      res.locals.retrievalUnavailable = retrievalStatus === 'unavailable';
       res.json({ reply: answer, sources,
         answerType: sources.length ? 'with_sources' : 'general',
-        retrievalStatus: context.status, intent: prompt.intent, intentLabel: prompt.label });
+        retrievalStatus, intent, intentLabel: prompt.label });
     } catch (error) {
       if (!(error instanceof ChatError)) throw error;
       httpStatus = error.status;
       res.status(error.status).json({ error: error.message });
     } finally {
       logChatQuery(db, { userId: req.user?.id ?? null, responseMs: performance.now() - started, httpStatus, question: message,
-        intent: prompt.intent });
+        intent });
     }
   });
 
