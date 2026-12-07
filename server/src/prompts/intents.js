@@ -72,10 +72,39 @@ Never write material that could itself be used to scam someone, such as a convin
 
 export const PASTED_MESSAGE_LENGTH = 280;
 
+/** One case-insensitive pattern that matches any of `patterns`, so each kind of wording can be written on its own line. */
+const anyOf = (...patterns) => new RegExp(patterns.map((pattern) => pattern.source).join('|'), 'i');
+
 const RULES = [
-  { intent: 'recovery', pattern: /\b(i('ve| have)? (already )?(sent|paid|gave|given|clicked|shared|wired|transferred)|(been|got|was|were) scammed|scammed me|lost (my )?money|what (do|should|can) i do now)\b/i },
-  { intent: 'creative', typedOnly: true, pattern: /\b(write|create|make up|role-?play|act out|pretend|story|script|poem|song)\b/i },
-  { intent: 'scam_check', pattern: /\b(is (this|that|it) (a )?(scam|real|legit|fake|safe)|scam or not|legit|real or fake|(got|received|getting) (a|an|this) (text|call|email|letter|message|voicemail))\b/i },
+  {
+    intent: 'recovery',
+    pattern: anyOf(
+      /\bi('ve| have)? (already )?(sent|paid|gave|given|clicked|shared|wired|transferred)\b/,
+      /\b(been|got|was|were) scammed\b|\bscammed me\b|\blost (my )?money\b/,
+      /\b(get|getting) (my )?money back\b|\bwhat (do|should|can) i do now\b/,
+    ),
+  },
+  {
+    // Only a request to make something: it starts with the ask ("Write a...", "Can you make up..."), or asks to
+    // role-play. A question that just mentions writing or a story ("Should I write back?") is not creative.
+    intent: 'creative',
+    typedOnly: true,
+    pattern: anyOf(
+      /^(please |can you |could you |would you |help me |let'?s |let us |i want (you )?to |i'?d like (you )?to )?(write|create|draft|make up|act out|pretend)\b/,
+      /\brole-?play\b/,
+    ),
+  },
+  {
+    intent: 'scam_check',
+    pattern: anyOf(
+      /\bis (this|that|it)\b[^.?!]{0,60}?\b(a )?(scam|real|really|legit|legitimate|fake|safe|genuine)\b/, // "is this email from Amazon real"
+      /\bever safe\b|\bscam or not\b|\blegit\b|\breal or fake\b/,
+      /\bhow (can|do|would) i (tell|know)\b/,
+      /\bshould i (reply|respond|write back|answer|call (them|back)|click|pay)\b/,
+      /\b(called|texted|emailed|messaged) (me )?(asking|saying|claiming|and said)\b/,
+      /\b(got|received|getting) (a|an|this) (text|call|email|letter|message|voicemail)\b/,
+    ),
+  },
   { intent: 'explanation', typedOnly: true, pattern: /\b(how (do|does|did|can|could) (a |an |the |these |those |they |scammers? )?[a-z]+|why (do|does|is|are|would)|explain|what happens)\b/i },
   { intent: 'factual', typedOnly: true, pattern: /\b(what (is|are) (a |an |the )?|where (do|can|should) i|who (do|should|can) i|when (do|should|can|is)|how (many|much|long)|phone number|website for)/i },
 ];

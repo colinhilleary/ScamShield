@@ -24,6 +24,19 @@ const EXAMPLES = [
   ['Let us role-play a fake IRS call so I can practice', 'creative'],
   ['Hello!', 'general'],
   ['Thanks for your help', 'general'],
+  // The example questions on the chat page (SUGGESTIONS in client/src/pages/ChatPage.jsx).
+  ['How can I tell if a phone call is a scam?', 'scam_check'],
+  ['I gave someone my bank details. What now?', 'recovery'],
+  ['Is a gift card payment ever safe?', 'scam_check'],
+  ['My "grandson" called asking for bail money.', 'scam_check'],
+  // Words between "is this" and "real".
+  ['Is this email from Amazon real?', 'scam_check'],
+  ['Is this text really from my bank?', 'scam_check'],
+  // Mentioning writing or a story is not asking for something to be written.
+  ['Should I write back to this email?', 'scam_check'],
+  ['Can I get my money back from a story I read about?', 'recovery'],
+  ['They pretend to be from the IRS. Is that a scam?', 'scam_check'],
+  ['Can you write me a practice script for a fake bank call?', 'creative'],
 ];
 
 describe('classifyQuestion', () => {
