@@ -66,7 +66,19 @@ describe('logChatQuery and getUsageLogs', () => {
     ]);
     assert.equal(recent[1].responseMs, 13); // rounded
     assert.equal(typeof recent[0].createdAt, 'number');
-    assert.deepEqual(Object.keys(recent[0]).sort(), ['createdAt', 'httpStatus', 'id', 'question', 'responseMs', 'userId']);
+    assert.deepEqual(Object.keys(recent[0]).sort(), ['createdAt', 'httpStatus', 'id', 'intent', 'question', 'responseMs', 'userId']);
+  });
+
+  it('records the question type and counts questions by type', () => {
+    const db = openDb(':memory:');
+    logChatQuery(db, entry({ intent: 'scam_check' }));
+    logChatQuery(db, entry({ intent: 'scam_check' }));
+    logChatQuery(db, entry({ intent: 'recovery' }));
+    logChatQuery(db, entry()); // a row without a type, like ones logged before types were recorded
+
+    const { recent, perIntent } = getUsageLogs(db);
+    assert.deepEqual(recent.map((r) => r.intent), [null, 'recovery', 'scam_check', 'scam_check']);
+    assert.deepEqual(perIntent, [{ intent: 'scam_check', count: 2 }, { intent: null, count: 1 }, { intent: 'recovery', count: 1 }]);
   });
 
   it('only counts the chosen window, and groups by day', () => {

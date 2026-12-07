@@ -415,3 +415,6 @@ mark.flag { padding: 1px 2px; border-radius: 2px; background: var(--tone-tint); 
 .story-number { min-width: 5.5rem; color: var(--ink-soft); font-size: var(--text-sm); font-weight: 700; }
 .story-status { color: var(--ink-soft); font-size: var(--text-sm); }
 .story-built { color: var(--safe); font-weight: 700; }
+
+.prompt-preview { margin-top: var(--s4); }
+.prompt-preview details { margin-top: var(--s2); }

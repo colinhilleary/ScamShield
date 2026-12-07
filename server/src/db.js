@@ -47,6 +47,7 @@ const SCHEMA = `
 const CHAT_LOG_COLUMNS = {
   http_status: 'INTEGER', // the chat answer's HTTP status: 200, or the error (400 and up)
   question: 'TEXT', // a short, redacted summary of the question (usageLogs.js summarizeQuestion)
+  intent: 'TEXT', // the question type the prompt was built for (prompts/intents.js)
 };
 
 function upgradeChatLogs(db) {

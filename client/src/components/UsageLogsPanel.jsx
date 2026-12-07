@@ -3,6 +3,9 @@ import { useState } from 'react';
 import { formatDate, formatSeconds, plural } from '../format.js';
 import { useApiGet } from '../hooks.js';
 
+/** A question type as people read it: scam_check -> scam check. */
+const typeText = (intent) => intent?.replace('_', ' ') ?? '—';
+
 // What each failed answer's HTTP status means (see the ChatError messages in server/src/services/chat.js).
 const FAILURES = { 500: 'Server error', 502: 'AI error', 503: 'AI unavailable or busy', 504: 'Timed out' };
 
@@ -56,6 +59,12 @@ export default function UsageLogsPanel() {
             </p>
           )}
 
+          {logs.perIntent.length > 0 && (
+            <p className="help-text">
+              By question type: {logs.perIntent.map((d) => `${d.intent ? typeText(d.intent) : 'not recorded'}: ${d.count}`).join(' · ')}
+            </p>
+          )}
+
           {logs.recent.length === 0 ? (
             <p>No questions have been asked in this period.</p>
           ) : (
@@ -67,6 +76,7 @@ export default function UsageLogsPanel() {
                     <th scope="col">Time</th>
                     <th scope="col">User ID</th>
                     <th scope="col">Question (summary)</th>
+                    <th scope="col">Type</th>
                     <th scope="col">Result</th>
                     <th scope="col" className="num">Response time</th>
                   </tr>
@@ -77,6 +87,7 @@ export default function UsageLogsPanel() {
                       <td>{formatDate(row.createdAt)}</td>
                       <td>{row.userId ?? 'Guest'}</td>
                       <td>{row.question ?? '—'}</td>
+                      <td>{typeText(row.intent)}</td>
                       <td className={row.httpStatus >= 400 ? 'log-failed' : undefined}>{resultText(row.httpStatus)}</td>
                       <td className="num">{formatSeconds(row.responseMs)}</td>
                     </tr>

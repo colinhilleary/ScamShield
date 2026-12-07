@@ -33,14 +33,14 @@ export function summarizeQuestion(question) {
  * a logging problem should never turn a good answer into an error.
  *
  * @param {import('node:sqlite').DatabaseSync | undefined} db
- * @param {{ userId?: number | null, responseMs: number, httpStatus: number, question: string }} entry
+ * @param {{ userId?: number | null, responseMs: number, httpStatus: number, question: string, intent?: string | null }} entry
  */
-export function logChatQuery(db, { userId = null, responseMs, httpStatus, question }) {
+export function logChatQuery(db, { userId = null, responseMs, httpStatus, question, intent = null }) {
   if (!db) return;
   try {
     db.prepare(
-      'INSERT INTO chat_logs (created_at, user_id, response_ms, http_status, question) VALUES (?, ?, ?, ?, ?)',
-    ).run(Date.now(), userId, Math.max(0, Math.round(responseMs)), httpStatus, summarizeQuestion(question));
+      'INSERT INTO chat_logs (created_at, user_id, response_ms, http_status, question, intent) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(Date.now(), userId, Math.max(0, Math.round(responseMs)), httpStatus, summarizeQuestion(question), intent);
   } catch (error) {
     console.error('Could not record the chat usage log:', error.message);
   }
@@ -48,12 +48,13 @@ export function logChatQuery(db, { userId = null, responseMs, httpStatus, questi
 
 /**
  * What the dashboard shows for the last `days` days. `failures` counts questions answered with an error.
- * Rows logged before the upgrade have a null httpStatus and question.
+ * Rows logged before the upgrade have a null httpStatus, question and intent.
  * @returns {{ days: number,
  *   summary: { total: number, avgMs: number, failures: number },
  *   perDay: Array<{ day: string, count: number }>,
+ *   perIntent: Array<{ intent: string | null, count: number }>,
  *   recent: Array<{ id: number, createdAt: number, userId: number | null, responseMs: number,
- *     httpStatus: number | null, question: string | null }> }}
+ *     httpStatus: number | null, question: string | null, intent: string | null }> }}
  */
 export function getUsageLogs(db, { days = 7, now = Date.now() } = {}) {
   days = Math.min(90, Math.max(1, Number.parseInt(days, 10) || 7));
@@ -71,9 +72,17 @@ export function getUsageLogs(db, { days = 7, now = Date.now() } = {}) {
     .all(since, now)
     .map((row) => ({ day: row.day, count: row.count }));
 
+  const perIntent = db
+    .prepare(
+      `SELECT intent, COUNT(*) AS count
+       FROM chat_logs WHERE created_at BETWEEN ? AND ? GROUP BY intent ORDER BY count DESC, intent`,
+    )
+    .all(since, now)
+    .map((row) => ({ intent: row.intent, count: row.count }));
+
   const recent = db
     .prepare(
-      `SELECT id, created_at, user_id, response_ms, http_status, question
+      `SELECT id, created_at, user_id, response_ms, http_status, question, intent
        FROM chat_logs WHERE created_at BETWEEN ? AND ?
        ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
@@ -85,12 +94,14 @@ export function getUsageLogs(db, { days = 7, now = Date.now() } = {}) {
       responseMs: row.response_ms,
       httpStatus: row.http_status,
       question: row.question,
+      intent: row.intent,
     }));
 
   return {
     days,
     summary: { total: totals.total, avgMs: Math.round(totals.avgMs), failures: totals.failures },
     perDay,
+    perIntent,
     recent,
   };
 }

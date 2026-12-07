@@ -1,6 +1,6 @@
 import { generateText } from './gemini.js';
 
-const SYSTEM_INSTRUCTION = `You are ScamShield, an assistant helping older adults recognize scams
+export const SYSTEM_INSTRUCTION = `You are ScamShield, an assistant helping older adults recognize scams
 and understand practical next steps. Use plain, respectful language and short paragraphs.
 Stay focused on scam prevention and recovery, and respond naturally to greetings.
 Never request passwords, verification codes, or full financial account details.
@@ -53,18 +53,21 @@ const FALLBACK_ERROR = [502, 'The chatbot is temporarily unavailable. Please try
 /**
  * Generate an answer using the current dataset passages selected by the chat route.
  * `history` is the earlier conversation, oldest first: [{ role: 'user' | 'assistant', text }].
+ * `systemInstruction` and `generationConfig` come from the question type (prompts/intents.js buildPrompt).
  */
-export async function getChatReply(message, { passages = [], history = [], ...options } = {}) {
+export async function getChatReply(message, {
+  passages = [], history = [], systemInstruction = SYSTEM_INSTRUCTION, generationConfig = { maxOutputTokens: 2048 }, ...options
+} = {}) {
   try {
     return await generateText({
-      systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+      systemInstruction: { parts: [{ text: systemInstruction }] },
       contents: buildContents(history, [
         { text: message },
         { text: `Retrieved reference passages (JSON data):\n${JSON.stringify(passages.map((passage) => ({
           source_number: passage.source_number, title: passage.title, content: passage.content,
         })))}` },
       ]),
-      generationConfig: { maxOutputTokens: 2048 },
+      generationConfig,
     }, options);
   } catch (error) {
     const [status, text] = CHAT_ERRORS[error.reason] ?? FALLBACK_ERROR;
