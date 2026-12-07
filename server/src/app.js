@@ -29,12 +29,13 @@ export const UPLOAD_HEADER_VALUE = 'ScamShield';
  * @param {function} [options.chatReply]  reply provider override for offline tests
  * @param {function} [options.chatRetrieve]  knowledge-base retrieval override for offline tests
  * @param {function} [options.scanAnalyze]  scam-check override for offline tests (see services/scanner.js createScanner)
+ * @param {function} [options.accuracyCheck]  accuracy-check override for offline tests (see services/accuracy.js)
  * @param {object} [options.knowledge]  the dataset (documents, files, passages); see ingestion/knowledgeBase.js
  * @param {object} [options.performanceStore]  performance persistence and reporting; see performance.js
  */
 export function createApp({
   db, production = false, clientDir, authLimit = { windowMs: 60_000, max: 20 }, chatReply, chatRetrieve,
-  scanAnalyze, knowledge = createKnowledgeBase(), performanceStore = createPerformanceStore(),
+  scanAnalyze, accuracyCheck, knowledge = createKnowledgeBase(), performanceStore = createPerformanceStore(),
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -73,7 +74,7 @@ export function createApp({
   app.use('/api/chat', chatRoutes({ db, reply: chatReply, retrieve: chatRetrieve }));
   app.use('/api/scan', scannerRoutes({ analyze: scanAnalyze }));
   app.use('/api/quiz', quizRoutes({ db }));
-  app.use('/api/dev', developerRoutes());
+  app.use('/api/dev', developerRoutes({ accuracyCheck }));
   app.use('/api/dashboard', dashboardRoutes({ db, performanceStore }));
   app.use('/api/documents', documentRoutes({ knowledge }));
   app.use('/api/sources', sourceRoutes({ knowledge }));

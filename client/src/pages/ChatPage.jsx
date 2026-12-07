@@ -22,6 +22,7 @@ const GENERAL_ANSWER_REASONS = {
   connected: 'no matching reference found',
   not_configured: 'our reference library is not connected',
   unavailable: 'our reference library is busy right now',
+  skipped: 'this kind of request does not use our reference library',
 };
 
 // The server keeps only this much of the conversation, so don't send
@@ -50,6 +51,7 @@ function Message({ message }) {
         <p className="typing" role="status">Writing an answer…</p>
       ) : (
         <>
+          {message.intent && message.intent !== 'general' && <p className="answer-label">{message.intentLabel}</p>}
           {message.answerType === 'general' && (
             <p className="answer-label">General guidance: {GENERAL_ANSWER_REASONS[message.retrievalStatus] ?? 'no matching reference found'}</p>
           )}
@@ -101,8 +103,8 @@ export default function ChatPage() {
 
     let answer;
     try {
-      const { reply, sources = [], answerType, retrievalStatus } = await api.post('/api/chat/send', { message: question, history });
-      answer = { text: reply, sources, answerType, retrievalStatus };
+      const { reply, sources = [], answerType, retrievalStatus, intent, intentLabel } = await api.post('/api/chat/send', { message: question, history });
+      answer = { text: reply, sources, answerType, retrievalStatus, intent, intentLabel };
     } catch (error) {
       answer = { text: errorMessage(error), failed: true };
     }

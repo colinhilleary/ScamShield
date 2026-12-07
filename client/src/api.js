@@ -19,13 +19,16 @@ async function request(method, url, body) {
     // Empty or non-JSON body.
   }
 
-  if (!res.ok) {
-    const error = new Error(data?.error || 'Something went wrong. Please try again.');
-    error.status = res.status;
-    error.fieldErrors = data?.errors ?? null;
-    throw error;
-  }
+  if (!res.ok) throw responseError(res, data);
   return data;
+}
+
+/** The error for a failed response `res` whose JSON body is `data`: the server's message, status and any field errors. */
+export function responseError(res, data) {
+  const error = new Error(data?.error || 'Something went wrong. Please try again.');
+  error.status = res.status;
+  error.fieldErrors = data?.errors ?? null;
+  return error;
 }
 
 export const api = {

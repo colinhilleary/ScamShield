@@ -56,6 +56,12 @@ export default function UsageLogsPanel() {
             </p>
           )}
 
+          {logs.perIntent.length > 0 && (
+            <p className="help-text">
+              By question type: {logs.perIntent.map((d) => `${d.intentLabel ?? 'Not recorded'}: ${d.count}`).join(' · ')}
+            </p>
+          )}
+
           {logs.recent.length === 0 ? (
             <p>No questions have been asked in this period.</p>
           ) : (
@@ -67,6 +73,7 @@ export default function UsageLogsPanel() {
                     <th scope="col">Time</th>
                     <th scope="col">User ID</th>
                     <th scope="col">Question (summary)</th>
+                    <th scope="col">Type</th>
                     <th scope="col">Result</th>
                     <th scope="col" className="num">Response time</th>
                   </tr>
@@ -77,6 +84,7 @@ export default function UsageLogsPanel() {
                       <td>{formatDate(row.createdAt)}</td>
                       <td>{row.userId ?? 'Guest'}</td>
                       <td>{row.question ?? '—'}</td>
+                      <td>{row.intentLabel ?? '—'}</td>
                       <td className={row.httpStatus >= 400 ? 'log-failed' : undefined}>{resultText(row.httpStatus)}</td>
                       <td className="num">{formatSeconds(row.responseMs)}</td>
                     </tr>
