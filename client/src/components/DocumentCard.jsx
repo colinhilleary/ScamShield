@@ -1,13 +1,12 @@
 import { useState } from 'react';
 
-import { MAX_DOCUMENT_NOTES, MAX_FILE_BYTES, MAX_FILE_MB } from '../../../shared/datasetLimits.js';
+import { MAX_DOCUMENT_NOTES } from '../../../shared/datasetLimits.js';
 import { api, errorMessage } from '../api.js';
 import { cleaningSummary } from '../cleaning.js';
-import { plural } from './AddDocumentForm.jsx';
+import { formatDate, plural } from '../format.js';
+import { useDatasetFile } from '../hooks.js';
+import DocumentTitle from './DocumentTitle.jsx';
 import FormField from './FormField.jsx';
-
-const displayDate = (value) => (value ? new Date(value).toLocaleString() : '');
-const FILE_PATTERN = /\.(pdf|txt|md)$/i;
 
 /** The settings of a document that can be edited, as the API wants them back. */
 const editable = (doc) => ({ title: doc.title, source_url: doc.source_url, category: doc.category, description: doc.description });
@@ -16,7 +15,7 @@ function statusText(doc) {
   if (doc.status === 'failed') {
     return `Failed: ${doc.process_error}${doc.chunk_count ? ` Its earlier ${plural(doc.chunk_count, 'passage')} are still in use.` : ''}`;
   }
-  if (doc.status === 'processed') return `Processed: ${plural(doc.chunk_count, 'passage')} · ${displayDate(doc.processed_at)}`;
+  if (doc.status === 'processed') return `Processed: ${plural(doc.chunk_count, 'passage')} · ${formatDate(doc.processed_at)}`;
   return 'Not processed yet';
 }
 
@@ -25,31 +24,35 @@ function statusText(doc) {
  *
  * @param {object} props
  * @param {object} props.document  a document as returned by GET /api/documents
- * @param {() => Promise<void>} props.onChanged  reload the list after any change
+ * @param {(document: object) => void} props.onUpdated  show the document as the server returned it after a change
+ * @param {(id: number) => void} props.onRemoved  take the removed document out of the list
+ * @param {() => void} props.onConflict  someone else changed the document: reload the list to show their version
  */
-export default function DocumentCard({ document: doc, onChanged }) {
+export default function DocumentCard({ document: doc, onUpdated, onRemoved, onConflict }) {
   const [busy, setBusy] = useState(null); // 'toggle' | 'save' | 'replace' | 'reload' | 'remove'
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(editable(doc));
-  const [replacement, setReplacement] = useState(null);
-  const [replacementKey, setReplacementKey] = useState(0);
   const [message, setMessage] = useState(null); // { kind: 'right' | 'wrong', text }
+  const replacement = useDatasetFile((text) => setMessage(text ? { kind: 'wrong', text } : null));
 
   const base = `/api/documents/${doc.id}`;
   const isFile = doc.source_type === 'file';
 
-  /** Run an action; show its outcome on the card and refresh the list. */
-  async function run(what, action, successText) {
+  /**
+   * Run an action and show its outcome on the card (`successText` turns the server's answer into the message).
+   * `after` gets the answer too; by default it shows the document the server sent back.
+   */
+  async function run(what, action, successText, after = (result) => onUpdated(result.document)) {
     setBusy(what);
     setMessage(null);
     try {
       const result = await action();
-      setMessage({ kind: 'right', text: typeof successText === 'function' ? successText(result) : successText });
-      await onChanged();
+      if (successText) setMessage({ kind: 'right', text: successText(result) });
+      after(result);
       return true;
     } catch (e) {
       setMessage({ kind: 'wrong', text: errorMessage(e) });
-      if (e.status === 409) onChanged(); // someone else changed it: show the current version
+      if (e.status === 409) onConflict(); // someone else changed it: show the current version
       return false;
     } finally {
       setBusy(null);
@@ -60,12 +63,12 @@ export default function DocumentCard({ document: doc, onChanged }) {
     run(
       'toggle',
       () => api.patch(base, { ...editable(doc), enabled: !doc.enabled, revision: doc.revision }),
-      doc.enabled ? 'Switched off: the chatbot will stop using this document.' : 'Switched on: the chatbot can use this document again.',
+      () => (doc.enabled ? 'Switched off: the chatbot will stop using this document.' : 'Switched on: the chatbot can use this document again.'),
     );
 
   async function save(event) {
     event.preventDefault();
-    const saved = await run('save', () => api.patch(base, { ...form, enabled: doc.enabled, revision: doc.revision }), 'Saved.');
+    const saved = await run('save', () => api.patch(base, { ...form, enabled: doc.enabled, revision: doc.revision }), () => 'Saved.');
     if (saved) setEditing(false);
   }
 
@@ -75,37 +78,27 @@ export default function DocumentCard({ document: doc, onChanged }) {
     setEditing(true);
   }
 
-  function pickReplacement(event) {
-    const selected = event.target.files?.[0];
-    setMessage(null);
-    if (selected && (!FILE_PATTERN.test(selected.name) || selected.size > MAX_FILE_BYTES)) {
-      setMessage({ kind: 'wrong', text: `Choose a PDF, text (.txt) or Markdown (.md) file of ${MAX_FILE_MB} MB or smaller.` });
-      setReplacementKey((key) => key + 1);
-      return setReplacement(null);
-    }
-    setReplacement(selected ?? null);
-  }
-
   async function replaceFile(event) {
     event.preventDefault();
-    if (!replacement) return setMessage({ kind: 'wrong', text: 'Choose a file first.' });
+    if (!replacement.file) return setMessage({ kind: 'wrong', text: 'Choose a file first.' });
     const data = new FormData();
-    data.append('file', replacement);
+    data.append('file', replacement.file);
     data.append('revision', String(doc.revision));
     const replaced = await run('replace', () => api.upload(`${base}/file`, data),
       ({ chunks, cleaning }) => `Replaced the file and rebuilt ${plural(chunks, 'passage')}. ${cleaningSummary(cleaning)}`);
-    if (replaced) {
-      setReplacement(null);
-      setReplacementKey((key) => key + 1);
-    }
+    if (replaced) replacement.clear();
   }
+
+  /** value + onChange for one field of the edit form. */
+  const bind = (name) => ({ value: form[name], onChange: (e) => setForm((f) => ({ ...f, [name]: e.target.value })) });
 
   const reload = () => run('reload', () => api.post(`${base}/reload`),
     ({ chunks, cleaning }) => `Reloaded (${plural(chunks, 'passage')}). ${cleaningSummary(cleaning)}`);
 
   function remove() {
     if (!window.confirm(`Remove "${doc.title}" from the dataset? The chatbot will stop using it, and its stored file and passages are deleted.`)) return;
-    run('remove', () => api.delete(base), ({ chunks }) => `Removed ${doc.title} (${plural(chunks, 'passage')}).`);
+    // The card leaves the list, so there is no message to show on it.
+    run('remove', () => api.delete(base), null, () => onRemoved(doc.id));
   }
 
   const disabled = busy !== null;
@@ -113,14 +106,14 @@ export default function DocumentCard({ document: doc, onChanged }) {
   return (
     <li className="card">
       <div className="dataset-heading">
-        <h3>{doc.source_type === 'url' && doc.source_url ? <a href={doc.source_url} target="_blank" rel="noopener noreferrer">{doc.title}</a> : doc.title}</h3>
+        <h3><DocumentTitle document={doc} /></h3>
         <label className="document-status choice" title="Whether the chatbot may use this document">
           <input type="checkbox" checked={doc.enabled} disabled={disabled} onChange={toggle} aria-label={`Let the chatbot use ${doc.title}`} />
           {doc.enabled ? 'Used by the chatbot' : 'Switched off'}
         </label>
       </div>
       <p className="document-meta">
-        {isFile ? 'File' : 'Web page'} · {doc.category && <>{doc.category} · </>}Revision {doc.revision} · Updated {displayDate(doc.updated_at)}
+        {isFile ? 'File' : 'Web page'} · {doc.category && <>{doc.category} · </>}Revision {doc.revision} · Updated {formatDate(doc.updated_at)}
       </p>
       {doc.description && <p>{doc.description}</p>}
       <p className={`document-process document-process-${doc.status}`}>{statusText(doc)}</p>
@@ -141,17 +134,14 @@ export default function DocumentCard({ document: doc, onChanged }) {
         <form className="inline-form" onSubmit={save}>
           <fieldset className="dataset-fields" disabled={disabled}>
             <legend className="sr-only">Edit {doc.title}</legend>
-            <FormField id={`title-${doc.id}`} type="text" label="Title" required maxLength={200} value={form.title}
-              onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} />
+            <FormField id={`title-${doc.id}`} type="text" label="Title" required maxLength={200} {...bind('title')} />
             <FormField id={`url-${doc.id}`} type="url" label={isFile ? 'Original source address (optional)' : 'Web page address'} maxLength={2000}
-              required={!isFile} value={form.source_url} help={isFile ? 'For attribution only: a link is shown, nothing is fetched.' : 'Reload fetches this address again.'}
-              onChange={(e) => setForm((f) => ({ ...f, source_url: e.target.value }))} />
-            <FormField id={`category-${doc.id}`} type="text" label="Category (optional)" maxLength={80} value={form.category}
-              onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
+              required={!isFile} help={isFile ? 'For attribution only: a link is shown, nothing is fetched.' : 'Reload fetches this address again.'}
+              {...bind('source_url')} />
+            <FormField id={`category-${doc.id}`} type="text" label="Category (optional)" maxLength={80} {...bind('category')} />
             <div className="field">
               <label htmlFor={`notes-${doc.id}`}>Notes (optional)</label>
-              <textarea id={`notes-${doc.id}`} maxLength={MAX_DOCUMENT_NOTES} rows={3} value={form.description}
-                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
+              <textarea id={`notes-${doc.id}`} maxLength={MAX_DOCUMENT_NOTES} rows={3} {...bind('description')} />
             </div>
             <div className="button-row">
               <button type="submit" className="btn btn-small">{busy === 'save' ? 'Saving…' : 'Save'}</button>
@@ -175,8 +165,8 @@ export default function DocumentCard({ document: doc, onChanged }) {
         <form className="inline-form" onSubmit={replaceFile}>
           <label htmlFor={`replace-${doc.id}`}>Replace the file</label>
           <div className="button-row">
-            <input key={replacementKey} id={`replace-${doc.id}`} type="file" accept=".pdf,.txt,.md" disabled={disabled} onChange={pickReplacement} />
-            <button type="submit" className="btn btn-secondary btn-small" disabled={disabled || !replacement}>
+            <input key={replacement.inputKey} id={`replace-${doc.id}`} disabled={disabled} {...replacement.inputProps} />
+            <button type="submit" className="btn btn-secondary btn-small" disabled={disabled || !replacement.file}>
               {busy === 'replace' ? 'Replacing…' : 'Replace and reload'}
             </button>
           </div>

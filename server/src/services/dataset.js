@@ -8,12 +8,13 @@ import path from "node:path";
 
 import { MAX_DOCUMENT_NOTES, MAX_FILE_BYTES, MAX_FILE_MB } from "../../../shared/datasetLimits.js";
 import { DatasetError } from "../errors.js";
-import { check, getClient, isConfigured, SupabaseError } from "../supabase/client.js";
+import { check, getClient, SupabaseError } from "../supabase/client.js";
 
 export const FILES_BUCKET = "knowledge-files";
 const TABLE = "scamshield_dataset_documents";
 const PAGE_SIZE = 500;
 const EDITABLE_FIELDS = ["title", "source_url", "category", "description", "enabled"];
+const ACCEPTED_FIELDS = [...EDITABLE_FIELDS, "revision"];
 
 /**
  * Check a document's editable settings and fill in defaults. `current` is the stored document, so an
@@ -21,7 +22,7 @@ const EDITABLE_FIELDS = ["title", "source_url", "category", "description", "enab
  */
 export function validateMetadata(body, current = {}) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new DatasetError(400, "Provide document details.");
-  if (Object.keys(body).some((key) => ![...EDITABLE_FIELDS, "revision"].includes(key))) {
+  if (Object.keys(body).some((key) => !ACCEPTED_FIELDS.includes(key))) {
     throw new DatasetError(400, "Only the title, web address, category, notes and the included switch can be edited.");
   }
   const metadata = { title: "", source_url: "", category: "", description: "", enabled: true, ...current, ...body };
@@ -74,10 +75,14 @@ export function createDatasetService({ db = getClient } = {}) {
   const table = () => db().from(TABLE);
   const bucket = () => db().storage.from(FILES_BUCKET);
 
-  async function get(id) {
-    const row = check(await table().select("*").eq("id", id).maybeSingle(), "look up the document");
+  /** The row a single-row query found, or a 404. */
+  function found(row) {
     if (!row) throw new DatasetError(404, "Document not found.");
     return row;
+  }
+
+  async function get(id) {
+    return found(check(await table().select("*").eq("id", id).maybeSingle(), "look up the document"));
   }
 
   async function getByKey(sourceKey) {
@@ -92,11 +97,15 @@ export function createDatasetService({ db = getClient } = {}) {
     return check(await save(null, null, metadata), "save the document");
   }
 
+  /** Save an edit to `current`, the stored row the caller already has. */
+  async function saveEdit(current, body) {
+    checkRevision(body.revision, current);
+    return check(await save(current.id, body.revision, validateMetadata(body, current)), "save the document");
+  }
+
   async function update(id, body) {
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new DatasetError(400, "Provide document details.");
-    const current = await get(id);
-    checkRevision(body.revision, current);
-    return check(await save(id, body.revision, validateMetadata(body, current)), "save the document");
+    return saveEdit(await get(id), body);
   }
 
   /** Every document, most recently changed first. */
@@ -118,8 +127,6 @@ export function createDatasetService({ db = getClient } = {}) {
   }
 
   return {
-    backend: "supabase",
-    isConfigured: () => isConfigured(),
     get,
     getByKey,
     create,
@@ -136,7 +143,7 @@ export function createDatasetService({ db = getClient } = {}) {
       const existing = await getByKey(sourceKey);
       if (existing) {
         const changes = Object.fromEntries(Object.entries(given).filter(([field, value]) => value !== undefined && value !== existing[field]));
-        return Object.keys(changes).length ? update(existing.id, { ...pickEditable(existing), ...changes, revision: existing.revision }) : existing;
+        return Object.keys(changes).length ? saveEdit(existing, { ...pickEditable(existing), ...changes, revision: existing.revision }) : existing;
       }
       try {
         return await create(
@@ -150,13 +157,14 @@ export function createDatasetService({ db = getClient } = {}) {
     },
 
     /**
-     * Store a file as the document's original and record it. The caller's `revision` must be the current one.
+     * Store a file as the original of `document` (the row the caller already has, so it isn't read again) and
+     * record it. If the document changed since the caller read it, the database refuses (409) and the file is
+     * removed again.
      * @returns the updated document
      */
-    async attachFile(id, { revision, filename, bytes, contentType }) {
+    async attachFile(document, { filename, bytes, contentType }) {
       validateFile({ filename, bytes });
-      const current = await get(id);
-      checkRevision(revision, current);
+      const { id, revision } = document;
 
       const objectPath = `${id}/${randomUUID()}${path.extname(filename).toLowerCase()}`;
       check(await bucket().upload(storagePath(objectPath), bytes, { contentType: contentType || "application/octet-stream", upsert: false }), "store the file");
@@ -181,13 +189,12 @@ export function createDatasetService({ db = getClient } = {}) {
         if ([400, 404, 409].includes(error.status)) await removeStoredFile(objectPath).catch(() => {});
         throw error;
       }
-      if (current.storage_path) await removeStoredFile(current.storage_path).catch(() => {}); // the replaced original
+      if (document.storage_path) await removeStoredFile(document.storage_path).catch(() => {}); // the replaced original
       return updated;
     },
 
-    /** @returns {Promise<{ bytes: Buffer, filename: string } | null>} null if no file was stored for it */
-    async downloadFile(id) {
-      const document = await get(id);
+    /** @returns {Promise<{ bytes: Buffer, filename: string } | null>} null if no file was stored for `document` */
+    async downloadFile(document) {
       if (!document.storage_path) return null;
       const { data, error } = await bucket().download(storagePath(document.storage_path));
       if (error) {
@@ -197,12 +204,12 @@ export function createDatasetService({ db = getClient } = {}) {
       return { bytes: Buffer.from(await data.arrayBuffer()), filename: document.original_filename };
     },
 
-    /** Record the outcome of processing a document into passages, without changing its revision. */
+    /** Record the outcome of processing a document into passages, without changing its revision. @returns the document */
     async setProcessing(id, { chunkCount, error }) {
       const patch = error === undefined
         ? { chunk_count: chunkCount, processed_at: new Date().toISOString(), process_error: null }
         : { process_error: String(error).slice(0, 1000) };
-      check(await table().update(patch).eq("id", id), "record the processing result");
+      return found(check(await table().update(patch).eq("id", id).select("*").maybeSingle(), "record the processing result"));
     },
 
     /** Remove a document: its stored file, and (by cascade) its passages. @returns the removed document */
@@ -253,10 +260,8 @@ export async function findSetupProblem(db = getClient, { timeoutMs = 10_000 } = 
   const inspect = (async () => {
     try {
       const client = db();
-      const catalog = await client.from(TABLE).select("id, source_key, chunk_count").limit(1);
-      if (catalog.error) check(catalog, "read the dataset catalog");
-      const chunks = await client.from("knowledge_chunks").select("document_id").limit(1);
-      if (chunks.error) check(chunks, "read the knowledge base");
+      check(await client.from(TABLE).select("id, source_key, chunk_count").limit(1), "read the dataset catalog");
+      check(await client.from("knowledge_chunks").select("document_id").limit(1), "read the knowledge base");
       return null;
     } catch (error) {
       return error instanceof SupabaseError ? error.message : `Could not check Supabase: ${error.message}`;

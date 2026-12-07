@@ -1,38 +1,41 @@
 // Developer story 7: turning the server's cleaning report (server/src/ingestion/preprocess.js) into words.
+import { listOf, plural } from './format.js';
 
-const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
-
-function list(items) {
-  if (items.length <= 1) return items.join('');
-  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
-}
+// Report counts of things that were taken out, and what one of them is called.
+const REMOVED = [
+  ['repeatedHeaders', 'repeated header'],
+  ['pageNumbers', 'page number'],
+  ['contentsLines', 'table-of-contents line'],
+  ['duplicateLines', 'repeated menu line'],
+];
+// Other report counts: [key, verb, what one is called, words after the count].
+const CHANGED = [
+  ['linesJoined', 'rejoined', 'broken line'],
+  ['bullets', 'tidied', 'bullet'],
+  ['specialCharacters', 'fixed', 'special character'],
+  ['passagesTooShort', 'dropped', 'passage', ' too short to be useful'],
+  ['passagesDuplicate', 'dropped', 'duplicate passage'],
+];
 
 /** One sentence saying what cleaning changed, e.g. "Cleaning removed 104 repeated headers and rejoined 1,419 broken lines." */
 export function cleaningSummary(report) {
   if (!report) return '';
-  const removed = [];
-  if (report.repeatedHeaders) removed.push(count(report.repeatedHeaders, 'repeated header'));
-  if (report.pageNumbers) removed.push(count(report.pageNumbers, 'page number'));
-  if (report.contentsLines) removed.push(count(report.contentsLines, 'table-of-contents line'));
-  if (report.duplicateLines) removed.push(count(report.duplicateLines, 'repeated menu line'));
+  const removed = REMOVED.filter(([key]) => report[key]).map(([key, word]) => plural(report[key], word));
   if (report.trailingSection) removed.push(`the "${report.trailingSection.heading}" section`);
 
-  const actions = [];
-  if (removed.length) actions.push(`removed ${list(removed)}`);
-  if (report.linesJoined) actions.push(`rejoined ${count(report.linesJoined, 'broken line')}`);
-  if (report.bullets) actions.push(`tidied ${count(report.bullets, 'bullet')}`);
-  if (report.specialCharacters) actions.push(`fixed ${count(report.specialCharacters, 'special character')}`);
-  if (report.passagesTooShort) actions.push(`dropped ${count(report.passagesTooShort, 'passage')} too short to be useful`);
-  if (report.passagesDuplicate) actions.push(`dropped ${count(report.passagesDuplicate, 'duplicate passage')}`);
-  return actions.length ? `Cleaning ${list(actions)}.` : 'Cleaning found nothing that needed fixing.';
+  const actions = removed.length ? [`removed ${listOf(removed)}`] : [];
+  for (const [key, verb, word, after = ''] of CHANGED) {
+    if (report[key]) actions.push(`${verb} ${plural(report[key], word)}${after}`);
+  }
+  return actions.length ? `Cleaning ${listOf(actions)}.` : 'Cleaning found nothing that needed fixing.';
 }
 
 /** The rows of the preview's "what cleaning did" table: what the rule does, and how to read its number. */
 export const CLEANING_RULES = [
-  { key: 'repeatedHeaders', label: 'Repeated headers and footers removed', example: 'repeatedHeaders' },
-  { key: 'pageNumbers', label: 'Page numbers removed', example: 'pageNumbers' },
-  { key: 'contentsLines', label: 'Table-of-contents lines removed', example: 'contentsLines' },
-  { key: 'duplicateLines', label: 'Repeated menu lines removed (web pages)', example: 'duplicateLines' },
+  { key: 'repeatedHeaders', label: 'Repeated headers and footers removed', example: true },
+  { key: 'pageNumbers', label: 'Page numbers removed', example: true },
+  { key: 'contentsLines', label: 'Table-of-contents lines removed', example: true },
+  { key: 'duplicateLines', label: 'Repeated menu lines removed (web pages)', example: true },
   { key: 'linesJoined', label: 'Lines broken mid-sentence rejoined' },
   { key: 'bullets', label: 'Bullet symbols tidied into list items' },
   { key: 'specialCharacters', label: 'Special or invisible characters fixed' },

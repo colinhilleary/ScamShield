@@ -46,6 +46,11 @@ create unique index if not exists scamshield_dataset_documents_source_key_idx
 alter table public.scamshield_dataset_documents enable row level security;
 revoke all on table public.scamshield_dataset_documents from anon, authenticated;
 
+-- Grant backend access explicitly on projects without automatic Data API grants.
+grant select, insert, update, delete
+  on table public.scamshield_dataset_documents, public.knowledge_chunks
+  to service_role;
+
 -- Create a document (p_id null) or edit one. Editing needs the revision the caller last saw:
 --   no such document      -> HTTP 404 (PT404)
 --   revision has changed  -> HTTP 409 (PT409)

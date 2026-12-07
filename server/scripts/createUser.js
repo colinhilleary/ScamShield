@@ -1,9 +1,7 @@
 // Usage: npm run user:create -- --username jane --password "a long password" --role developer [--email a@b.com]
-import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { fileURLToPath } from 'node:url';
 
-import { openDb } from '../src/db.js';
+import { openAppDb } from '../src/db.js';
 import { isRole } from '../src/roles.js';
 import { createUser, findUserByUsername, validateNewUser } from '../src/users.js';
 
@@ -26,8 +24,7 @@ if (Object.keys(errors).length > 0) {
   process.exit(1);
 }
 
-const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const db = openDb(process.env.DATABASE_PATH || path.join(serverDir, 'data', 'scamshield.sqlite'));
+const db = openAppDb();
 
 if (findUserByUsername(db, values.username)) {
   console.error(`A user named "${values.username}" already exists.`);

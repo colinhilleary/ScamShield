@@ -10,6 +10,7 @@ const fakeEmbed = async () => QUESTION_VECTOR;
 
 const row = (overrides) => ({
   id: 'a1',
+  document_id: 7,
   source: 'Money Smart for Older Adults',
   source_key: 'file:money_smart.pdf',
   content: 'Never pay a stranger with gift cards.',
@@ -39,7 +40,7 @@ describe('createRetriever', () => {
         searchedWith = { vector, count };
         return [
           row(),
-          row({ id: 'b1', source: 'Deepfakes guide', source_key: 'url:https://example.org/deepfakes',
+          row({ id: 'b1', document_id: 8, source: 'Deepfakes guide', source_key: 'url:https://example.org/deepfakes',
             content: 'Scammers can fake a relative\'s voice.', metadata: { url: 'https://example.org/deepfakes', chunk: 0 },
             similarity: 0.6 }),
         ];
@@ -50,9 +51,9 @@ describe('createRetriever', () => {
     assert.equal(status, 'connected');
     assert.deepEqual(searchedWith, { vector: QUESTION_VECTOR, count: MATCH_COUNT });
     assert.deepEqual(passages, [
-      { source_key: 'file:money_smart.pdf', title: 'Money Smart for Older Adults', source_url: '', page: 12,
+      { source_key: 'file:money_smart.pdf', document_id: 7, title: 'Money Smart for Older Adults', source_url: '', page: 12,
         content: 'Never pay a stranger with gift cards.', similarity: 0.8 },
-      { source_key: 'url:https://example.org/deepfakes', title: 'Deepfakes guide', source_url: 'https://example.org/deepfakes',
+      { source_key: 'url:https://example.org/deepfakes', document_id: 8, title: 'Deepfakes guide', source_url: 'https://example.org/deepfakes',
         page: undefined, content: 'Scammers can fake a relative\'s voice.', similarity: 0.6 },
     ]);
   });

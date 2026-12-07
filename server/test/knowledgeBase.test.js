@@ -54,7 +54,7 @@ function memoryDataset() {
       docs.set(doc.id, doc);
       return { ...doc };
     },
-    async attachFile(id, { revision, filename, bytes }) {
+    async attachFile({ id, revision }, { filename, bytes }) {
       const doc = docs.get(id);
       if (!doc) throw missing();
       if (revision !== doc.revision) throw new DatasetError(409, 'This document changed. Reload it before saving again.');
@@ -62,16 +62,15 @@ function memoryDataset() {
       Object.assign(doc, { storage_path: `${id}/stored`, original_filename: filename, file_version: doc.file_version + 1, revision: doc.revision + 1 });
       return { ...doc };
     },
-    async downloadFile(id) {
-      const doc = docs.get(id);
-      if (!doc) throw missing();
-      return files.has(id) ? { bytes: files.get(id), filename: doc.original_filename } : null;
+    async downloadFile({ id, original_filename }) {
+      return files.has(id) ? { bytes: files.get(id), filename: original_filename } : null;
     },
     async setProcessing(id, { chunkCount, error }) {
       const doc = docs.get(id);
       if (!doc) throw missing();
       if (error === undefined) Object.assign(doc, { chunk_count: chunkCount, processed_at: new Date().toISOString(), process_error: null });
       else doc.process_error = error;
+      return { ...doc };
     },
     async update(id, body) {
       const doc = docs.get(id);
@@ -442,6 +441,40 @@ describe('cleaning (story 7)', () => {
   });
 });
 
+describe('Supabase round trips', () => {
+  // Each catalog.get is a round trip to Supabase; adding, replacing and reloading reuse what they already read.
+  function countingGets() {
+    const setup = knowledgeBase();
+    const get = setup.catalog.get;
+    setup.reads = 0;
+    setup.catalog.get = (id) => ((setup.reads += 1), get(id));
+    return setup;
+  }
+
+  it('adding a file reads no document back', async () => {
+    const setup = countingGets();
+    await setup.kb.addFile(textFile('Hang up on fake IRS callers.'));
+    assert.equal(setup.reads, 0);
+  });
+
+  it('replacing a file or reloading reads the document once', async () => {
+    const setup = countingGets();
+    const { document } = await setup.kb.addFile(textFile('Hang up on fake IRS callers.'));
+    await setup.kb.replaceFile(document.id, { ...textFile('Never pay with gift cards.'), revision: document.revision });
+    assert.equal(setup.reads, 1);
+    await setup.kb.reload(document.id);
+    assert.equal(setup.reads, 2);
+  });
+
+  it('reloading everything reads no document again after listing them', async () => {
+    const setup = countingGets();
+    await setup.kb.addFile(textFile('Hang up on fake IRS callers.'));
+    await setup.kb.addUrl({ url: 'https://example.org/a' });
+    await setup.kb.reloadAll();
+    assert.equal(setup.reads, 0);
+  });
+});
+
 describe('listing and downloading', () => {
   it('lists documents with a status', async () => {
     const { kb } = knowledgeBase();
@@ -454,7 +487,7 @@ describe('listing and downloading', () => {
     const { kb } = knowledgeBase();
     const file = (await kb.addFile(textFile('Stored text.', 'stored.txt'))).document;
     const page = (await kb.addUrl({ url: 'https://example.org/a' })).document;
-    assert.equal((await kb.downloadFile(file.id)).bytes.toString(), 'Stored text.');
-    assert.equal(await kb.downloadFile(page.id), null);
+    assert.equal((await kb.downloadFile(await kb.get(file.id))).bytes.toString(), 'Stored text.');
+    assert.equal(await kb.downloadFile(page), null);
   });
 });

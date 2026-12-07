@@ -5,11 +5,13 @@ import express from 'express';
 
 import { createSessions } from './auth.js';
 import { createKnowledgeBase } from './ingestion/knowledgeBase.js';
+import { createPerformanceStore, monitorApiRequests } from './performance.js';
 import { authRoutes } from './routes/auth.js';
 import { chatRoutes } from './routes/chat.js';
 import { documentRoutes } from './routes/documents.js';
 import { quizRoutes } from './routes/quiz.js';
 import { scannerRoutes } from './routes/scanner.js';
+import { sourceRoutes } from './routes/sources.js';
 import { dashboardRoutes, developerRoutes } from './routes/staff.js';
 
 /** Sent by the client's api.upload() so multipart uploads pass the JSON-only check. */
@@ -26,12 +28,20 @@ export const UPLOAD_HEADER_VALUE = 'ScamShield';
  * @param {{windowMs: number, max: number}} [options.authLimit]  login/signup rate limit
  * @param {function} [options.chatReply]  reply provider override for offline tests
  * @param {function} [options.chatRetrieve]  knowledge-base retrieval override for offline tests
+ * @param {function} [options.scanAnalyze]  scam-check override for offline tests (see services/scanner.js createScanner)
+ * @param {function} [options.accuracyCheck]  accuracy-check override for offline tests (see services/accuracy.js)
  * @param {object} [options.knowledge]  the dataset (documents, files, passages); see ingestion/knowledgeBase.js
+ * @param {object} [options.performanceStore]  performance persistence and reporting; see performance.js
  */
-export function createApp({ db, production = false, clientDir, authLimit = { windowMs: 60_000, max: 20 }, chatReply, chatRetrieve, knowledge = createKnowledgeBase() }) {
+export function createApp({
+  db, production = false, clientDir, authLimit = { windowMs: 60_000, max: 20 }, chatReply, chatRetrieve,
+  scanAnalyze, accuracyCheck, knowledge = createKnowledgeBase(), performanceStore = createPerformanceStore(),
+}) {
   const app = express();
   app.disable('x-powered-by');
   if (production) app.set('trust proxy', 1);
+
+  app.use('/api', monitorApiRequests(performanceStore));
 
   app.use((_req, res, next) => {
     res.set({
@@ -57,15 +67,17 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
   app.use(express.json({ limit: '100kb' }));
 
   const sessions = createSessions(db, { secure: production });
-  app.use(sessions.middleware);
+  // Only API requests need to know who is signed in; static files and the page itself don't.
+  app.use('/api', sessions.middleware);
 
   app.use('/api/auth', authRoutes({ db, sessions, limit: authLimit }));
   app.use('/api/chat', chatRoutes({ db, reply: chatReply, retrieve: chatRetrieve }));
-  app.use('/api/scan', scannerRoutes());
+  app.use('/api/scan', scannerRoutes({ analyze: scanAnalyze }));
   app.use('/api/quiz', quizRoutes({ db }));
-  app.use('/api/dev', developerRoutes());
-  app.use('/api/dashboard', dashboardRoutes({ db }));
+  app.use('/api/dev', developerRoutes({ accuracyCheck }));
+  app.use('/api/dashboard', dashboardRoutes({ db, performanceStore }));
   app.use('/api/documents', documentRoutes({ knowledge }));
+  app.use('/api/sources', sourceRoutes({ knowledge }));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
   // Serve the built React app, falling back to index.html for client-side routes.
@@ -73,7 +85,8 @@ export function createApp({ db, production = false, clientDir, authLimit = { win
     app.use(express.static(clientDir));
     app.use((req, res, next) => {
       if (req.method !== 'GET') return next();
-      res.sendFile(path.join(clientDir, 'index.html'));
+      // `root` keeps the dot-folder check to the file name, so this also works from a folder like .claude/worktrees.
+      res.sendFile('index.html', { root: clientDir });
     });
   }
 

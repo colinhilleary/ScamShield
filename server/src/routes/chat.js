@@ -1,122 +1,70 @@
 import { Router } from 'express';
 
-import { ChatError, getChatReply } from '../services/chat.js';
-import { NOT_IN_DATASET, checkCitations, fallbackReply, isSmallTalk } from '../services/grounding.js';
+import { MAX_CHAT_MESSAGE, MAX_HISTORY_MESSAGES, MAX_HISTORY_TEXT_LENGTH } from '../../../shared/datasetLimits.js';
+import { redactSensitive } from '../../../shared/redact.js';
+import { ChatError, getChatReply, prepareAnswer } from '../services/chat.js';
 import { retrieveDatasetContext } from '../services/ragPipeline.js';
 import { logChatQuery } from '../usageLogs.js';
 
-const MAX_MESSAGE_LENGTH = 2000;
-// Earlier turns the client may send for context (10 question/answer exchanges), and the longest one.
-export const MAX_HISTORY_TURNS = 20;
-// Longer turns are cut to this, which keeps a full history well inside the 100 kB request limit (app.js).
-export const MAX_HISTORY_TEXT_LENGTH = 4000;
+// Conversation memory: the client sends the earlier turns with each question. Only the most recent
+// turns are kept (MAX_HISTORY_*), and each is trimmed, so a long conversation can't grow the Gemini request without limit.
+const HISTORY_ROLES = ['user', 'assistant'];
 
-/**
- * The conversation so far, as { role: 'user' | 'model', text } turns, oldest first. Returns null if the
- * client sent something malformed. Only the most recent MAX_HISTORY_TURNS are kept.
- */
-export function parseHistory(history) {
-  if (history === undefined) return [];
-  if (!Array.isArray(history)) return null;
-  const turns = [];
-  for (const turn of history) {
-    if (!turn || !['user', 'model'].includes(turn.role) || typeof turn.text !== 'string') return null;
-    const text = turn.text.trim().slice(0, MAX_HISTORY_TEXT_LENGTH);
-    if (text) turns.push({ role: turn.role, text });
-  }
-  return turns.slice(-MAX_HISTORY_TURNS);
-}
+class BadHistory extends Error {}
 
-/**
- * What to search the knowledge base for. A follow-up like "what should I do now?" says nothing about
- * the scam on its own, so the previous question is searched along with it.
- */
-export function retrievalQuery(message, history) {
-  const previousQuestion = history.findLast((turn) => turn.role === 'user')?.text;
-  return previousQuestion ? `${previousQuestion}\n${message}` : message;
-}
-
-const EXCERPT_LENGTH = 240;
-
-/** Shorten a passage for display under the answer, at a word boundary. */
-function excerpt(content) {
-  const text = content.replace(/\s+/g, ' ').trim();
-  if (text.length <= EXCERPT_LENGTH) return text;
-  return `${text.slice(0, EXCERPT_LENGTH).replace(/\s+\S*$/, '')}…`;
-}
-
-/** One numbered source per knowledge-base source, shared by all of its passages. */
-function numberSources(passages) {
-  const sources = [];
-  const numbered = passages.map((passage) => {
-    let source = sources.find((item) => item.id === passage.source_key);
-    if (!source) {
-      source = { id: passage.source_key, number: sources.length + 1, title: passage.title,
-        source_url: passage.source_url, pages: [], excerpt: excerpt(passage.content) };
-      sources.push(source);
-    }
-    if (passage.page != null && !source.pages.includes(passage.page)) source.pages.push(passage.page);
-    return { ...passage, source_number: source.number };
+/** Check the earlier turns ({ role: 'user' | 'assistant', text }) and keep the most recent ones. */
+function parseHistory(raw) {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new BadHistory();
+  return raw.slice(-MAX_HISTORY_MESSAGES).map((turn) => {
+    const text = typeof turn?.text === 'string' ? turn.text.trim() : '';
+    if (!HISTORY_ROLES.includes(turn?.role) || !text) throw new BadHistory();
+    return { role: turn.role, text: redactSensitive(text).slice(0, MAX_HISTORY_TEXT_LENGTH) };
   });
-  for (const source of sources) source.pages.sort((a, b) => a - b);
-  return { sources, passages: numbered };
-}
-
-/**
- * Answer a question strictly from the dataset. Returns { reply, sources, answerType } where answerType is
- *   'conversation'  small talk; no facts, no sources
- *   'grounded'      an answer that cites at least one retrieved source; sources lists only the cited ones
- *   'not_found'     the dataset had no answer (or couldn't be searched); a fixed reply, never a generated one
- */
-async function groundedAnswer({ message, history, context, reply }) {
-  const notFound = { reply: fallbackReply(context.status), sources: [], answerType: 'not_found' };
-  if (!context.passages.length) return notFound;
-
-  const { sources, passages } = numberSources(context.passages);
-  for (const strict of [false, true]) {
-    const answer = (await reply(message, { passages, history, strict })).trim();
-    if (answer.includes(NOT_IN_DATASET)) return notFound;
-    const { text, cited } = checkCitations(answer, sources.length);
-    if (cited.length) {
-      return { reply: text, sources: sources.filter((source) => cited.includes(source.number)), answerType: 'grounded' };
-    }
-    // No usable citation: ask once more with a reminder, then give up rather than show an unsupported answer.
-  }
-  return notFound;
 }
 
 export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatasetContext } = {}) {
   const router = Router();
 
   router.post('/send', async (req, res) => {
-    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
-    if (!message) return res.status(400).json({ error: 'Please type a message.' });
-    if (message.length > MAX_MESSAGE_LENGTH) return res.status(400).json({ error: 'That message is too long.' });
-    const history = parseHistory(req.body?.history);
-    if (!history) return res.status(400).json({ error: 'The conversation history is not valid.' });
-
-    // Usage log (Administrator story 12): time every valid question, including ones that fail.
-    const started = performance.now();
+    const typed = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    if (!typed) return res.status(400).json({ error: 'Please type a message.' });
+    if (typed.length > MAX_CHAT_MESSAGE) return res.status(400).json({ error: 'That message is too long.' });
+    // Card numbers, ID numbers and codes never reach Gemini or the search; the chat doesn't need them.
+    const message = redactSensitive(typed);
+    let history;
     try {
-      try {
-        let result;
-        if (isSmallTalk(message)) {
-          const answer = await reply(message, { mode: 'conversation', history });
-          result = { reply: answer, sources: [], answerType: 'conversation', retrievalStatus: 'skipped' };
-        } else {
-          const context = await retrieve(retrievalQuery(message, history));
-          result = { ...await groundedAnswer({ message, history, context, reply }), retrievalStatus: context.status };
-        }
-        res.json(result);
-      } catch (error) {
-        if (!(error instanceof ChatError)) throw error;
-        res.status(error.status).json({ error: error.message });
-      }
+      history = parseHistory(req.body.history);
+    } catch {
+      return res.status(400).json({ error: 'The conversation history could not be read. Please refresh the page.' });
+    }
+
+    // A follow-up like "What should I do next?" means little on its own, so search with the previous question too.
+    const previousQuestion = history.findLast((turn) => turn.role === 'user')?.text;
+    const retrievalQuery = previousQuestion ? `${previousQuestion}\n${message}` : message;
+
+    // Usage log (Administrator stories 10 and 12): time every valid question and record whether it failed.
+    const started = performance.now();
+    let httpStatus = 500; // stays 500 if something crashes
+    let intent = null;
+    try {
+      // The question's type (Developer story 8) picks its prompt, and whether to search the dataset at all.
+      const { prompt, retrievalStatus, passages, sources } = await prepareAnswer(message, { retrievalQuery, retrieve });
+      intent = prompt.intent;
+      // Greetings and general questions still reach Gemini when retrieval has no match.
+      const answer = await reply(message, { passages, history, prompt });
+      httpStatus = 200;
+      res.locals.retrievalUnavailable = retrievalStatus === 'unavailable';
+      res.json({ reply: answer, sources,
+        answerType: sources.length ? 'with_sources' : 'general',
+        retrievalStatus, intent, intentLabel: prompt.label });
+    } catch (error) {
+      if (!(error instanceof ChatError)) throw error;
+      httpStatus = error.status;
+      res.status(error.status).json({ error: error.message });
     } finally {
-      logChatQuery(db, {
-        userId: req.user?.id ?? null,
-        responseMs: performance.now() - started,
-      });
+      logChatQuery(db, { userId: req.user?.id ?? null, responseMs: performance.now() - started, httpStatus, question: message,
+        intent });
     }
   });
 

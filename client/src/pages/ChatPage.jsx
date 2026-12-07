@@ -1,93 +1,114 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 
+import { MAX_CHAT_MESSAGE, MAX_HISTORY_MESSAGES, MAX_HISTORY_TEXT_LENGTH } from '../../../shared/datasetLimits.js';
 import { api, errorMessage } from '../api.js';
+import RichText from '../components/RichText.jsx';
+import SourceList from '../components/SourceList.jsx';
 import { useTitle } from '../useTitle.js';
 
 const SUGGESTIONS = [
   'How can I tell if a phone call is a scam?',
   'I gave someone my bank details. What now?',
   'Is a gift card payment ever safe?',
+  'My "grandson" called asking for bail money.',
 ];
 
-const GREETING = "Hello! I'm here to help you stay safe from scams. What would you like to know?";
+const GREETING = "Hello! I'm here to help you stay safe from scams. Ask me about a call, email or text that worried you, or what to do if you've already paid someone.";
 
-// The label above each answer, by the server's answerType (see server/src/routes/chat.js).
-// Small talk ('conversation') gets no label.
-const ANSWER_LABELS = {
-  grounded: "From ScamShield's reference material. Check the sources below.",
-  not_found: 'Not answered: nothing in the reference material covers this',
+// Why an answer is general guidance, by the server's retrievalStatus (see server/src/services/ragPipeline.js).
+// 'connected' means the search ran but nothing matched well enough.
+const GENERAL_ANSWER_REASONS = {
+  connected: 'no matching reference found',
+  not_configured: 'our reference library is not connected',
+  unavailable: 'our reference library is busy right now',
+  skipped: 'this kind of request does not use our reference library',
 };
 
-function sourcePages(pages) {
-  if (!pages?.length) return '';
-  return pages.length === 1 ? `, page ${pages[0]}` : `, pages ${pages.join(', ')}`;
+// The server keeps only this much of the conversation, so don't send
+// more: a long chat would otherwise outgrow the request size limit.
+
+/** The earlier conversation the server gives Gemini: real questions and answers, not the greeting, errors or "Thinking…". */
+function historyOf(messages) {
+  return messages
+    .filter((m) => m.id !== 0 && !m.pending && !m.failed)
+    .slice(-MAX_HISTORY_MESSAGES)
+    .map((m) => ({ role: m.who === 'user' ? 'user' : 'assistant', text: m.text.slice(0, MAX_HISTORY_TEXT_LENGTH) }));
 }
 
-// How many earlier exchanges (question + answer) are sent with each question, so follow-ups like
-// "what should I do next?" make sense. Must not exceed MAX_HISTORY_TURNS on the server.
-const HISTORY_EXCHANGES = 10;
-const HISTORY_TEXT_LENGTH = 4000; // longer turns are cut, so the request stays under the server's size limit
-
-/** Earlier exchanges that got a real answer, oldest first, as { role: 'user' | 'model', text } turns. */
-function conversationHistory(messages) {
-  const turns = [];
-  for (let i = 1; i < messages.length; i++) {
-    const question = messages[i - 1];
-    const answer = messages[i];
-    if (question.who === 'user' && answer.who === 'bot' && answer.ok) {
-      turns.push(
-        { role: 'user', text: question.text.slice(0, HISTORY_TEXT_LENGTH) },
-        { role: 'model', text: answer.text.slice(0, HISTORY_TEXT_LENGTH) },
-      );
-    }
+function Message({ message }) {
+  if (message.who === 'user') {
+    return (
+      <div className="msg msg-user">
+        <span className="sr-only">You asked: </span>{message.text}
+      </div>
+    );
   }
-  return turns.slice(-HISTORY_EXCHANGES * 2);
+  return (
+    <div className={`msg msg-bot${message.failed ? ' msg-failed' : ''}`}>
+      <span className="msg-who">ScamShield</span>
+      {message.pending ? (
+        <p className="typing" role="status">Writing an answer…</p>
+      ) : (
+        <>
+          {message.intent && message.intent !== 'general' && <p className="answer-label">{message.intentLabel}</p>}
+          {message.answerType === 'general' && (
+            <p className="answer-label">General guidance: {GENERAL_ANSWER_REASONS[message.retrievalStatus] ?? 'no matching reference found'}</p>
+          )}
+          <RichText text={message.text} />
+          <SourceList sources={message.sources} />
+        </>
+      )}
+    </div>
+  );
 }
 
 export default function ChatPage() {
   useTitle('Ask a Question');
   const [messages, setMessages] = useState([{ id: 0, who: 'bot', text: GREETING }]);
-  const [input, setInput] = useState('');
+  // "Ask about this message" on the Check a Message page arrives with the question filled in, ready to send.
+  const { state } = useLocation();
+  const [input, setInput] = useState(state?.prefill ?? '');
   const [sending, setSending] = useState(false);
   const nextId = useRef(1);
   const windowRef = useRef(null);
   const inputRef = useRef(null);
 
+  // Scroll so the latest question sits at the top, with its answer below it. Jumping to the very bottom would
+  // leave the reader at the end of a long answer, scrolling back up to find where it starts.
   useEffect(() => {
     const el = windowRef.current;
-    el.scrollTop = el.scrollHeight;
+    const questions = el.querySelectorAll('.msg-user');
+    const latest = questions[questions.length - 1];
+    el.scrollTop = latest ? latest.offsetTop - 16 : el.scrollHeight; // .chat-window is position: relative
   }, [messages]);
+
+  useEffect(() => {
+    if (state?.prefill) inputRef.current?.focus();
+  }, [state]);
 
   async function send(text) {
     const question = text.trim();
     if (!question || sending) return;
 
-    const history = conversationHistory(messages);
     const userId = nextId.current++;
     const replyId = nextId.current++;
+    const history = historyOf(messages);
     setMessages((all) => [
       ...all,
       { id: userId, who: 'user', text: question },
-      { id: replyId, who: 'bot', text: 'Thinking…' },
+      { id: replyId, who: 'bot', text: '', pending: true },
     ]);
     setSending(true);
 
-    let reply;
-    let sources = [];
-    let answerType;
-    let retrievalStatus;
-    let ok = false;
+    let answer;
     try {
-      const data = await api.post('/api/chat/send', { message: question, history });
-      ok = true;
-      reply = data.reply;
-      sources = data.sources || [];
-      answerType = data.answerType;
-      retrievalStatus = data.retrievalStatus;
+      const { reply, sources = [], answerType, retrievalStatus, intent, intentLabel } = await api.post('/api/chat/send', { message: question, history });
+      answer = { text: reply, sources, answerType, retrievalStatus, intent, intentLabel };
     } catch (error) {
-      reply = errorMessage(error);
+      answer = { text: errorMessage(error), failed: true };
     }
-    setMessages((all) => all.map((m) => (m.id === replyId ? { ...m, text: reply, ok, sources, answerType, retrievalStatus } : m)));
+    setMessages((all) => all.map((m) => (m.id === replyId ? { ...m, ...answer, pending: false } : m)));
     setSending(false);
     inputRef.current?.focus();
   }
@@ -100,62 +121,55 @@ export default function ChatPage() {
   }
 
   return (
-    <>
-      <h1>Ask a Question</h1>
-      <p className="lead">
-        Ask anything about scams: how to spot one, or what to do if you think you've already been caught by one.
-      </p>
-
-      <div className="suggestions" aria-label="Example questions">
-        {SUGGESTIONS.map((suggestion) => (
-          <button key={suggestion} type="button" className="chip" disabled={sending} onClick={() => send(suggestion)}>
-            {suggestion}
-          </button>
-        ))}
+    <div className="chat-layout">
+      <div className="chat-intro">
+        <h1>Ask a Question</h1>
+        <p className="lead">
+          How to spot a scam, or what to do if you think you've already been caught by one. Ask in your own words.
+        </p>
       </div>
 
-      <div ref={windowRef} className="chat-window" role="log" aria-live="polite" aria-label="Conversation">
-        {messages.map((m) => (
-          <div key={m.id} className={`msg msg-${m.who}`}>
-            {ANSWER_LABELS[m.answerType] && (
-              <p className={`answer-label answer-${m.answerType}`}>
-                {m.answerType === 'not_found' && m.retrievalStatus !== 'connected'
-                  ? 'Not answered: the reference material could not be searched'
-                  : ANSWER_LABELS[m.answerType]}
-              </p>
-            )}
-            {m.text}
-            {m.sources?.length > 0 && (
-              <div className="chat-sources">
-                <strong>Sources used in this answer</strong>
-                <ol>{m.sources.map((source) => (
-                  <li key={source.id} value={source.number}>
-                    {source.source_url
-                      ? <a href={source.source_url} target="_blank" rel="noopener noreferrer">{source.title}</a>
-                      : source.title}{sourcePages(source.pages)}
-                    {source.excerpt && <blockquote className="source-excerpt">{source.excerpt}</blockquote>}
-                  </li>
-                ))}</ol>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
+      <section className="chat-panel" aria-label="Conversation with ScamShield">
+        <div ref={windowRef} className="chat-window" role="log" aria-live="polite">
+          {messages.map((m) => <Message key={m.id} message={m} />)}
+        </div>
 
-      <form className="chat-form" autoComplete="off" onSubmit={handleSubmit}>
-        <label htmlFor="chat-input" className="sr-only">Your question</label>
-        <input
-          ref={inputRef}
-          id="chat-input"
-          type="text"
-          placeholder="Type your question here…"
-          maxLength={2000}
-          required
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-        />
-        <button type="submit" className="btn" disabled={sending}>Send</button>
-      </form>
-    </>
+        <form className="chat-form" autoComplete="off" onSubmit={handleSubmit}>
+          <label htmlFor="chat-input" className="sr-only">Your question</label>
+          <input
+            ref={inputRef}
+            id="chat-input"
+            type="text"
+            placeholder="Type your question here…"
+            maxLength={MAX_CHAT_MESSAGE}
+            required
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+          />
+          <button type="submit" className="btn" disabled={sending}>{sending ? 'Sending…' : 'Send'}</button>
+        </form>
+      </section>
+
+      <aside className="chat-extras" aria-label="Example questions and safety tip">
+        <p className="suggestions-label" id="suggestions-label">Or start with one of these</p>
+        <ul className="suggestions" aria-labelledby="suggestions-label">
+          {SUGGESTIONS.map((suggestion) => (
+            <li key={suggestion}>
+              <button type="button" className="suggestion" disabled={sending} onClick={() => send(suggestion)}>
+                {suggestion}
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <div className="safety-note">
+          <p>
+            <strong>We will never ask for your passwords.</strong>
+            Don't type bank numbers, PINs or one-time codes here. You don't need them to get help, and if you do, we
+            take them out before your question reaches our AI.
+          </p>
+        </div>
+      </aside>
+    </div>
   );
 }

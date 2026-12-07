@@ -1,10 +1,10 @@
 import { useState } from 'react';
 
-import { MAX_FILE_BYTES, MAX_FILE_MB } from '../../../shared/datasetLimits.js';
 import { api, errorMessage } from '../api.js';
 import { CLEANING_RULES, cleaningSummary } from '../cleaning.js';
+import { plural } from '../format.js';
+import { useDatasetFile } from '../hooks.js';
 
-const FILE_PATTERN = /\.(pdf|txt|md)$/i;
 const KIND_LABELS = { pdf: 'PDF', markdown: 'Markdown file', text: 'Text', web: 'Web page' };
 
 /**
@@ -13,24 +13,21 @@ const KIND_LABELS = { pdf: 'PDF', markdown: 'Markdown file', text: 'Text', web: 
  */
 export default function PreviewCleaning() {
   const [mode, setMode] = useState('file'); // 'file' | 'url' | 'text'
-  const [file, setFile] = useState(null);
-  const [fileInputKey, setFileInputKey] = useState(0);
   const [url, setUrl] = useState('');
   const [text, setText] = useState('');
   const [markdown, setMarkdown] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
+  const { file, inputKey, inputProps } = useDatasetFile(setError);
 
-  function pickFile(event) {
-    const selected = event.target.files?.[0];
-    setError('');
-    if (selected && (!FILE_PATTERN.test(selected.name) || selected.size > MAX_FILE_BYTES)) {
-      setError(`Choose a PDF, text (.txt) or Markdown (.md) file of ${MAX_FILE_MB} MB or smaller.`);
-      setFileInputKey((key) => key + 1);
-      return setFile(null);
-    }
-    setFile(selected ?? null);
+  /** The preview request for the chosen mode: a file upload, or JSON with a web address or the pasted text. */
+  function preview() {
+    if (mode === 'url') return api.post('/api/documents/preview', { url });
+    if (mode === 'text') return api.post('/api/documents/preview', { text, format: markdown ? 'markdown' : 'text' });
+    const data = new FormData();
+    data.append('file', file);
+    return api.upload('/api/documents/preview', data);
   }
 
   async function submit(event) {
@@ -40,15 +37,7 @@ export default function PreviewCleaning() {
     if (mode === 'file' && !file) return setError('Choose a file first.');
     setPending(true);
     try {
-      if (mode === 'file') {
-        const data = new FormData();
-        data.append('file', file);
-        setResult(await api.upload('/api/documents/preview', data));
-      } else if (mode === 'url') {
-        setResult(await api.post('/api/documents/preview', { url }));
-      } else {
-        setResult(await api.post('/api/documents/preview', { text, format: markdown ? 'markdown' : 'text' }));
-      }
+      setResult(await preview());
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -79,13 +68,13 @@ export default function PreviewCleaning() {
           {mode === 'file' && (
             <div className="field">
               <label htmlFor="preview-file">File (PDF, .txt or .md)</label>
-              <input key={fileInputKey} id="preview-file" type="file" accept=".pdf,.txt,.md" onChange={pickFile} />
+              <input key={inputKey} id="preview-file" {...inputProps} />
             </div>
           )}
           {mode === 'url' && (
             <div className="field">
               <label htmlFor="preview-url">Web page address</label>
-              <input id="preview-url" type="url" placeholder="https://" required value={url} onChange={(e) => setUrl(e.target.value)} />
+              <input id="preview-url" type="url" placeholder="https://www.example.org/article…" required value={url} onChange={(e) => setUrl(e.target.value)} />
             </div>
           )}
           {mode === 'text' && (
@@ -119,7 +108,7 @@ function PreviewResult({ result }) {
       <h3>{result.source}</h3>
       <p className="document-meta">
         {KIND_LABELS[result.kind] ?? result.kind} · {report.charsBefore.toLocaleString()} characters before,{' '}
-        {report.charsAfter.toLocaleString()} after · {result.passageCount.toLocaleString()} passage{result.passageCount === 1 ? '' : 's'}
+        {report.charsAfter.toLocaleString()} after · {plural(result.passageCount, 'passage')}
       </p>
       <p className="feedback feedback-right">{cleaningSummary(report)}</p>
 
@@ -138,7 +127,7 @@ function PreviewResult({ result }) {
               <tr key={rule.key}>
                 <td>{rule.label}</td>
                 <td className="num">{report[rule.key].toLocaleString()}</td>
-                <td className="help">{rule.example ? report.examples[rule.example].map((line) => `"${line}"`).join(', ') : ''}</td>
+                <td className="help">{rule.example ? report.examples[rule.key].map((line) => `"${line}"`).join(', ') : ''}</td>
               </tr>
             ))}
             <tr>
@@ -166,7 +155,7 @@ function PreviewResult({ result }) {
 
       <details>
         <summary>
-          {result.passages.length === 1 ? 'The 1 passage' : `The ${result.passages.length.toLocaleString()} passages`} the chatbot would search
+          The {plural(result.passages.length, 'passage')} the chatbot would search
         </summary>
         <ol className="passage-list">
           {result.passages.map((passage, i) => (

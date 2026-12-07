@@ -1,22 +1,9 @@
-import { useEffect, useState } from 'react';
-
-import { api, errorMessage } from '../api.js';
+import { useApiGet } from '../hooks.js';
 
 /** "Planned features" card for the developer and admin stubs, loaded from a role-guarded endpoint. */
 export default function StoryList({ endpoint }) {
-  const [stories, setStories] = useState(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .get(endpoint)
-      .then((data) => !cancelled && setStories(data.stories))
-      .catch((e) => !cancelled && setError(errorMessage(e)));
-    return () => {
-      cancelled = true;
-    };
-  }, [endpoint]);
+  const { data, error } = useApiGet(endpoint);
+  const stories = data?.stories;
 
   return (
     <div className="card">
@@ -24,11 +11,12 @@ export default function StoryList({ endpoint }) {
       {error && <p className="feedback feedback-wrong">{error}</p>}
       {!stories && !error && <p>Loading…</p>}
       {stories && (
-        <ul>
+        <ul className="story-list">
           {stories.map((story) => (
             <li key={story.number}>
-              Story {story.number}: {story.title}
-              {story.path ? <> (<a href={story.path}>open</a>)</> : <em> (not built yet)</em>}
+              <span className="story-number">Story {story.number}</span>
+              {story.path ? <a href={story.path}>{story.title}</a> : <span>{story.title}</span>}
+              <span className={`story-status${story.path ? ' story-built' : ''}`}>{story.path ? 'Built' : 'Not built yet'}</span>
             </li>
           ))}
         </ul>

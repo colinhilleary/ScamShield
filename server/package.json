@@ -6,6 +6,8 @@
     "dev": "node --env-file-if-exists=../.env --watch src/index.js",
     "start": "node --env-file-if-exists=../.env src/index.js",
     "test": "node --test",
+    "eval:scan": "node --env-file-if-exists=../.env scripts/evalScanner.js",
+    "eval:chat": "node --env-file-if-exists=../.env scripts/evalChat.js",
     "ingest": "node --env-file-if-exists=../.env src/scripts/ingest.js",
     "user:create": "node scripts/createUser.js",
     "user:demo": "node scripts/createDemoUsers.js"

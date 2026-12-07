@@ -44,35 +44,39 @@ export default function SignupPage() {
   }
 
   return (
-    <>
-      <h1>Create an Account</h1>
-      <p className="lead">An account is optional. It's only needed to save things for you in the future.</p>
+    <div className="auth-layout">
+      <div className="auth-aside">
+        <h1>Create an Account</h1>
+        <p className="lead">An account is optional. It's only needed to save things for you in the future.</p>
+      </div>
 
-      <form className="card auth-card" onSubmit={handleSubmit}>
-        {error && <div className="feedback feedback-wrong" role="alert">{error}</div>}
-        <FormField id="username" label="Username" autoComplete="username" maxLength={150} required {...bind('username')} />
-        <FormField id="email" label="Email address (optional)" type="email" autoComplete="email" {...bind('email')} />
-        <FormField
-          id="password"
-          label="Password"
-          type="password"
-          autoComplete="new-password"
-          required
-          help={PASSWORD_HELP}
-          {...bind('password')}
-        />
-        <FormField
-          id="password2"
-          label="Password confirmation"
-          type="password"
-          autoComplete="new-password"
-          required
-          help="Enter the same password as before, for verification."
-          {...bind('password2')}
-        />
-        <button type="submit" className="btn" disabled={pending}>Create account</button>
-      </form>
-      <p>Already have an account? <Link to="/login">Log in</Link></p>
-    </>
+      <div>
+        <form className="card auth-card" onSubmit={handleSubmit}>
+          {error && <div className="feedback feedback-wrong" role="alert">{error}</div>}
+          <FormField id="username" label="Username" autoComplete="username" spellCheck={false} autoCapitalize="none" maxLength={150} required {...bind('username')} />
+          <FormField id="email" label="Email address (optional)" type="email" autoComplete="email" spellCheck={false} {...bind('email')} />
+          <FormField
+            id="password"
+            label="Password"
+            type="password"
+            autoComplete="new-password"
+            required
+            help={PASSWORD_HELP}
+            {...bind('password')}
+          />
+          <FormField
+            id="password2"
+            label="Password confirmation"
+            type="password"
+            autoComplete="new-password"
+            required
+            help="Enter the same password as before, for verification."
+            {...bind('password2')}
+          />
+          <button type="submit" className="btn" disabled={pending}>Create account</button>
+        </form>
+        <p className="auth-switch">Already have an account? <Link to="/login">Log in</Link></p>
+      </div>
+    </div>
   );
 }

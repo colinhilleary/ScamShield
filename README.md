@@ -60,10 +60,10 @@ so restart `npm run dev` after changing it.
 
 | Variable | Feature | Notes |
 |---|---|---|
-| `GEMINI_API_KEY` | Chat answers | Without it chat replies "The chatbot is not configured yet." |
-| `GEMINI_MODEL` | Chat answers | Optional. Defaults to `gemini-3.5-flash-lite`. |
-| `SUPABASE_URL` | Dataset | `https://<project-ref>.supabase.co`: https, no path. |
-| `SUPABASE_SECRET_KEY` | Dataset | A server secret key (`sb_secret_...`) or the legacy `service_role` key (also accepted as `SUPABASE_SERVICE_ROLE_KEY`). Anon/publishable keys are rejected. |
+| `GEMINI_API_KEY` | Chat answers, Check a Message | Without it chat replies "The chatbot is not configured yet." and Check a Message uses its rules only. |
+| `GEMINI_MODEL` | Chat answers, Check a Message | Optional. Defaults to `gemini-3.5-flash-lite`. |
+| `SUPABASE_URL` | Dataset and system performance | `https://<project-ref>.supabase.co`: https, no path. |
+| `SUPABASE_SECRET_KEY` | Dataset and system performance | A server secret key (`sb_secret_...`) or the legacy `service_role` key (also accepted as `SUPABASE_SERVICE_ROLE_KEY`). Anon/publishable keys are rejected. |
 | `EMBEDDING_CACHE_DIR` | Dataset, chat | Optional. Where the embedding model is downloaded. Point it at a persistent disk on a host that wipes its disk on each deploy. |
 | `PORT`, `DATABASE_PATH`, `NODE_ENV` | Server | Optional. See `.env.example`. |
 
@@ -91,8 +91,9 @@ Setup:
    |---|---|
    | [20261111000000_knowledge_base.sql](server/supabase/migrations/20261111000000_knowledge_base.sql) | the pgvector extension, the `knowledge_chunks` table and its indexes |
    | [20261111120000_knowledge_files.sql](server/supabase/migrations/20261111120000_knowledge_files.sql) | the private `knowledge-files` Storage bucket, which keeps each document's original file |
-   | [20261112000000_dataset_catalog.sql](server/supabase/migrations/20261112000000_dataset_catalog.sql) | the `scamshield_dataset_documents` catalog table and the two functions that save documents safely |
+   | [20261112000000_dataset_catalog.sql](server/supabase/migrations/20261112000000_dataset_catalog.sql) | the `scamshield_dataset_documents` catalog, its document functions, and backend access to both dataset tables |
    | [20261112000100_link_knowledge_to_catalog.sql](server/supabase/migrations/20261112000100_link_knowledge_to_catalog.sql) | the link from every passage to its document, and the `match_knowledge_chunks` search function (enabled documents only) |
+   | [20261204000000_api_performance.sql](server/supabase/migrations/20261204000000_api_performance.sql) | the private `scamshield_api_performance` table and the administrator dashboard summary function |
 
 3. In the project settings, copy the project URL and a **secret** key into `.env` (`SUPABASE_URL`,
    `SUPABASE_SECRET_KEY`). The key is for the server only; the backend talks to Supabase and the secret key
@@ -100,9 +101,16 @@ Setup:
 4. Restart `npm run dev` and check the start-up lines say `Dataset (Supabase): configured`.
 
 **Upgrading a project that already ran the first two files** (and perhaps the old `supabase/dataset.sql`): run
-the last two files. Sources already ingested get a catalog row automatically. Their original files aren't linked,
+the remaining files. Sources already ingested get a catalog row automatically. Their original files aren't linked,
 so upload a file again to make it reloadable. The old `scamshield-dataset-pdfs` bucket is no longer used and can
 be deleted from the Supabase dashboard.
+
+If the first four migrations are already installed, run `20261204000000_api_performance.sql` and restart the
+server. On startup, ScamShield copies the last 30 days of any earlier SQLite performance measurements into
+Supabase. A restart after a partial import safely picks up any remaining rows.
+
+If an existing project's backend reports a permission error on either dataset table, rerun
+`20261112000000_dataset_catalog.sql` in the SQL Editor to apply the `service_role` grants.
 
 ### The dataset (adding and managing documents)
 
@@ -192,6 +200,65 @@ The chat response includes `sources`, `answerType` (`with_sources` or `general`)
 
 Retrieval never breaks the chat: in the last two cases the user still gets a general answer.
 
+**Conversation memory.** The chat page sends the earlier questions and answers with each new question (the last
+10, not the greeting or failed replies), and Gemini sees them as the conversation so far. The dataset is searched
+with the previous question plus the new one, so a follow-up like "What should I do next?" still finds the right
+passages. Nothing is stored on the server: refreshing the page starts a new conversation.
+
+**Privacy.** Card numbers, ID numbers, one-time codes and long account numbers are removed from the question and
+the earlier turns (`shared/redact.js`) before they reach Gemini or the dataset search.
+
+**Citations.** Each source under an answer is a link: a web page opens in a new tab, and a file is downloaded
+from `/api/sources/:id/file` (no login needed, only for documents that are switched on).
+
+**Accuracy check (Developer story 9).** `server/src/services/chatQuestions.js` holds known questions answered by
+the documents in `server/docs/samples/`, plus off-topic and safety questions. The check asks each one through the
+same steps as the chat and scores two things separately:
+
+- **Retrieval:** an on-topic question must find its expected document; an off-topic one must find nothing.
+- **Answer:** it must contain the key facts listed for the question and cite the expected source as `[n]`;
+  an off-topic answer must not cite anything.
+
+Run it from **Developer Tools → Accuracy check** (`/dev#accuracy`), where the results appear one by one ("Show answer"
+opens Gemini's reply), or with `npm run eval:chat` in the terminal, which prints the reply of each miss and exits
+with 1 if any question missed. It needs Gemini and Supabase, with the
+sample documents ingested and switched on, and waits 4 s between questions (`CHAT_EVAL_DELAY_MS` for the
+terminal). If Gemini fails, the question is retried once; if it fails again it's shown as "Not scored" and left
+out of the totals, since a busy Gemini says nothing about accuracy. `npm test` checks the scoring offline
+(`server/test/accuracy.test.js`). Run it after changing the prompt, `MIN_SIMILARITY` or the dataset, and add a
+question whenever the chat gets one wrong.
+
+### Check a Message (End User story 13)
+
+`POST /api/scan` checks a pasted message in four steps (`server/src/services/scanner.js`):
+
+1. **Rules, in plain code.** About 20 phrase rules (`services/scan/rules.js`: gift cards, wire transfers, secrecy,
+   asking for a code, threats, urgency...) and link checks (`services/scan/links.js`: look-alike addresses such as
+   `paypa1-login.com` or `paypal.com.account-check.net`, bare IP addresses, shortened links, look-alike letters,
+   unusual endings like `.xyz`). Phone numbers are noted but don't raise the level on their own.
+2. **Privacy.** Card numbers (checked with the Luhn checksum), ID numbers, one-time codes and long account numbers
+   are removed (`shared/redact.js`, the same as the chat) before anything leaves the server. Nothing is stored.
+3. **AI judgment.** The knowledge base is searched for passages like the message, and Gemini answers in a fixed
+   JSON shape: a level, a one-sentence summary, and up to five reasons, each quoting the message and citing sources.
+4. **Safety net.** The result is never lower than the rules allow: if the rules find a strong sign (a gift-card
+   demand, say), Gemini can't call it low risk. Weak signs alone ("urgent") don't set a floor. If Gemini is
+   unavailable, rate-limited or answers badly, the rules decide alone and the result says `method: "rules"`.
+
+The page shows the level, the reasons, the message with each warning sign highlighted and numbered, what to do
+next (by level, plus "Already paid, clicked or shared something?"), the sources, and **Ask about this message**,
+which opens the chat with the message filled in (redacted the same way).
+
+**Screenshots.** **Upload a screenshot** (or pasting an image into the box) reads the text on the person's own
+device with tesseract.js (`client/src/screenshot.js`), so the picture is never uploaded and Gemini never sees
+anything the redaction hasn't cleaned. The text goes into the box for the person to check and fix, then the usual
+check runs. The reader is loaded only when it's first used; the browser then downloads its engine and English data
+(a few MB) from the jsDelivr CDN and caches them. Wrapped lines are rejoined so phrases split across lines still match.
+
+**Labelled messages.** `server/test/fixtures/scanMessages.js` holds 24 real-style messages (14 scams, 10 legitimate).
+`npm test` checks every one against the rules alone. `npm run eval:scan` runs the full check with Gemini and prints
+each result with its level, method and time (it waits 4 s between messages for the free-tier rate limit; set
+`SCAN_EVAL_DELAY_MS` to change that). When the checker gets a message wrong, add it to the file.
+
 ### Known limitations
 
 - The retrieval similarity cutoff (`MIN_SIMILARITY`) is an untuned starting value. Check it against real
@@ -230,10 +297,13 @@ server/
     users.js          User creation and validation
     routes/           auth, chat, scanner, quiz, staff, documents
     supabase/client.js      the one Supabase client: key check, request timeout, plain-language errors
-    services/chat.js         getChatReply()  Gemini call
+    services/gemini.js       generateText() / generateJson(): every Gemini call (key check, timeout, errors as
+                             GeminiError reasons). Chat and scanner use it; Gemini-written quiz questions will too.
+    services/chat.js         getChatReply()  the chat prompt, and its message for each GeminiError reason
     services/ragPipeline.js  retrieveDatasetContext()  embeds the question, searches the dataset
     services/dataset.js      the document catalog and the stored original files
-    services/scanner.js      analyzeText()   <- scam detector plugs in here (placeholder)
+    services/scanner.js      createScanner()  scam check: rules + links + Gemini (End User story 13)
+    services/scan/           rules.js, links.js, judge.js (the Gemini prompt and JSON shape)
     seed/quizQuestions.js
     ingestion/        Reading documents into the dataset (Developer story 6):
       Ingestor.js         the interface every ingestion method implements
@@ -250,20 +320,30 @@ server/
 client/
   src/
     pages/            Chat, Scanner, Quiz, Login, Signup, DevTools, Dashboard
-    components/       Layout (nav + user bar), RoleRoute, ThemeToggle, FormField, StoryList,
+    components/       Layout (header, nav, "think you've been scammed?" footer), RoleRoute, ThemeToggle,
+                      ShieldMark, RichText (chat answer formatting), FormField, StoryList,
                       DatasetManager, AddDocumentForm, DocumentCard, KnowledgeBasePanel
     auth/             AuthContext (current user)
-    styles/site.css   Theme variables (light + dark) and shared classes
-shared/               Limits used by both client and server
+    styles/site.css   Design tokens (colour, type, spacing; light + dark) and shared classes. Fonts are
+                      self-hosted from npm: Public Sans (body) and Source Serif 4 (headings)
+shared/               Code used by both client and server: limits (datasetLimits.js), redaction
 ```
 
 | Area | Purpose | Handout stories |
 |---|---|---|
 | Chat | Main chatbot page: Gemini answers, using dataset passages when it finds good matches | 1-4 |
-| Check a Message | Paste a message, get a scam-likelihood result (placeholder check) | 13 |
+| Check a Message | Paste a message or upload a screenshot, get a scam-likelihood result with highlighted warning signs and next steps | 13 |
 | Quiz | Scam aptitude quiz. Questions are in `server/src/seed/quizQuestions.js` | 14 |
 | `/dev` | Developer-only: story list and the dataset (add files and links, manage documents) | 5-9 |
-| `/dashboard` | Administrator-only: reload / remove / clear the dataset (11); performance and usage logs are stubs | 10-12 |
+| `/dashboard` | Administrator-only: monitor system performance, reload or clear the knowledge base, and view chat usage logs | 10-12 |
+
+The **System performance** panel refreshes every 30 seconds and shows request volume, average and 95th-percentile
+server response times, and HTTP 5xx counts and rates. Use the API-area breakdown and recent error statuses to see
+where errors occurred. The panel also counts replies that used general guidance after a knowledge base search
+failed. Supabase retains 30 days of completed API request measurements, excluding the performance endpoint.
+
+The **Usage logs** panel shows daily question counts, average response time, failed answers, and short,
+redacted question summaries with the user ID when available.
 
 ## API
 
@@ -274,10 +354,12 @@ sign-up validation returns `{ "errors": { "field": ["message"] } }`.
 |---|---|---|
 | `GET /api/auth/me` | anyone | Current user or `null` |
 | `POST /api/auth/signup`, `/login`, `/logout` | anyone | Accounts (sign-up always makes an End User) |
-| `POST /api/chat/send` `{message}` | anyone | Chatbot reply, plus `sources`, `answerType` and `retrievalStatus` |
-| `POST /api/scan` `{text}` | anyone | Scam-likelihood result |
+| `POST /api/chat/send` `{message, history?}` | anyone | Chatbot reply, plus `sources`, `answerType` and `retrievalStatus`. `history` is the earlier conversation, oldest first: `[{role: "user" \| "assistant", text}]` (the server keeps the last 10, each trimmed to 4,000 characters) |
+| `GET /api/sources/:id/file` | anyone | Download the original file of a cited document (only while it is switched on) |
+| `POST /api/scan` `{text}` | anyone | `{text, level, label, summary, method, reasons: [{text, quote, sources}], highlights: [{start, end, reason}], sources}`. `level` is `low`, `medium` or `high`; `method` is `ai` or `rules`; `highlights` are character offsets into the returned `text` (the trimmed message), pointing at `reasons[reason]` |
 | `GET /api/quiz/questions`, `POST /api/quiz/submit` `{answers}` | anyone | Quiz (answers aren't sent until you submit) |
 | `GET /api/dev` | Developer | Developer stories |
+| `POST /api/dev/accuracy` | Developer | Run the accuracy check (story 9); streams one JSON result per line |
 | `GET /api/documents` | Developer, Administrator | Every document with its status |
 | `POST /api/documents/upload` (multipart: `file`, optional `title`, `category`, `description`, `enabled`) | Developer, Administrator | Add a .pdf, .txt or .md file |
 | `POST /api/documents/url` `{url, title?, category?, description?, enabled?}` | Developer, Administrator | Scrape and add a web page |
@@ -288,6 +370,7 @@ sign-up validation returns `{ "errors": { "field": ["message"] } }`.
 | `POST /api/documents/clear` `{confirm: "CLEAR"}` | Administrator | Delete every document, passage and stored file |
 | `POST /api/documents/preview` (multipart `file`, or `{url}`, or `{text, format?: "markdown"}`) | Developer, Administrator | Show what cleaning does, without saving anything |
 | `GET /api/dashboard` | Administrator | Admin stories |
+| `GET /api/dashboard/performance?days=7` | Administrator | API latency, server errors, and chat retrieval fallbacks over a rolling 1–30 day window |
 
 Sessions use an httpOnly cookie holding a random id, stored in the `sessions` table. State-changing requests
 must be `application/json`, which with `SameSite=Lax` cookies protects against cross-site request forgery.

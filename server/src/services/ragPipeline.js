@@ -48,6 +48,7 @@ export function createRetriever({
       );
       const passages = rows.filter((row) => row.similarity >= MIN_SIMILARITY).map((row) => ({
         source_key: row.source_key,
+        document_id: row.document_id,
         title: row.source,
         source_url: row.source_url || row.metadata?.url || '',
         page: row.metadata?.page,
@@ -60,6 +61,21 @@ export function createRetriever({
       return { passages: [], status: 'unavailable' };
     }
   };
+}
+
+/** Give each knowledge-base source one number, shared by all of its passages, for the [n] citations. */
+export function numberSources(retrieved) {
+  const sources = [];
+  const passages = retrieved.map((passage) => {
+    let source = sources.find((item) => item.id === passage.source_key);
+    if (!source) {
+      source = { id: passage.source_key, number: sources.length + 1, title: passage.title,
+        source_url: passage.source_url, document_id: passage.document_id };
+      sources.push(source);
+    }
+    return { ...passage, source_number: source.number };
+  });
+  return { passages, sources };
 }
 
 export const retrieveDatasetContext = createRetriever();
