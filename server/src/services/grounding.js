@@ -1,8 +1,8 @@
 /**
  * Grounding (End User story: "responses are grounded in the provided dataset"). The chat answers
- * scam questions only from retrieved knowledge-base passages. This module holds the pieces the chat
- * route uses to enforce that: spotting small talk, the fixed replies used when the dataset has no
- * answer, and checking the citations in a generated answer.
+ * scam questions only from retrieved knowledge-base passages. This module holds the pieces that enforce
+ * it: spotting small talk (classifyQuestion in prompts/intents.js), the fixed replies used when the
+ * dataset has no answer, and checking the citations in a generated answer (answerQuestion in services/chat.js).
  */
 
 // What the model is told to reply, exactly, when the passages don't answer the question.
@@ -23,7 +23,7 @@ export function fallbackReply(retrievalStatus) {
 
 const SMALL_TALK = new RegExp(
   '^(?:(?:hi|hello|hey|howdy|greetings|good (?:morning|afternoon|evening|day)'
-  + '|thanks?(?: you)?(?: (?:so|very) much| a lot)?|thx|ty|ok(?:ay)?|cool|great|got it'
+  + '|thanks?(?: you)?(?: (?:so|very) much| a lot)?(?: for (?:your|the|all your) help| for that)?|thx|ty|ok(?:ay)?|cool|great|got it'
   + '|bye|goodbye|see you|how are you|who are you|what can you do)(?: there| again| scamshield)? ?)+$',
 );
 

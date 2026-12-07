@@ -6,7 +6,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { redactSensitive } from '../../../shared/redact.js';
-import { getChatReply, prepareAnswer } from './chat.js';
+import { answerQuestion, getChatReply, prepareAnswer } from './chat.js';
 import { CHAT_QUESTIONS } from './chatQuestions.js';
 import { retrieveDatasetContext } from './ragPipeline.js';
 
@@ -87,7 +87,8 @@ async function checkQuestion(question, { retrieve, reply, retryDelayMs, signal }
   // The chat route redacts the question before searching or asking Gemini, so do the same.
   const message = redactSensitive(question.question);
   // The same prompt and search as the chat (prepareAnswer); 'skipped' means the question's type doesn't search.
-  const { prompt, retrievalStatus, passages, sources } = await prepareAnswer(message, { retrieve });
+  const prepared = await prepareAnswer(message, { retrieve });
+  const { retrievalStatus, passages, sources } = prepared;
   if (retrievalStatus !== 'connected' && retrievalStatus !== 'skipped') {
     throw new AccuracyCheckError(`The knowledge base is ${retrievalStatus.replace('_', ' ')}: check the Supabase settings.`);
   }
@@ -97,7 +98,8 @@ async function checkQuestion(question, { retrieve, reply, retryDelayMs, signal }
   for (let attempt = 1; attempt <= 2 && answer === undefined && !signal?.aborted; attempt += 1) {
     if (attempt === 2) await pause(retryDelayMs, signal);
     try {
-      answer = await reply(message, { passages, prompt, signal });
+      // The same grounding as the chat: checked citations, or the fixed reply when the dataset has no answer.
+      answer = (await answerQuestion(message, prepared, { reply, signal })).reply;
     } catch (error) {
       failure = error;
     }

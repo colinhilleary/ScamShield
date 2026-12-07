@@ -2,7 +2,7 @@ import { Router } from 'express';
 
 import { MAX_CHAT_MESSAGE, MAX_HISTORY_MESSAGES, MAX_HISTORY_TEXT_LENGTH } from '../../../shared/datasetLimits.js';
 import { redactSensitive } from '../../../shared/redact.js';
-import { ChatError, getChatReply, prepareAnswer } from '../services/chat.js';
+import { answerQuestion, ChatError, getChatReply, prepareAnswer } from '../services/chat.js';
 import { retrieveDatasetContext } from '../services/ragPipeline.js';
 import { logChatQuery } from '../usageLogs.js';
 
@@ -49,15 +49,14 @@ export function chatRoutes({ db, reply = getChatReply, retrieve = retrieveDatase
     let intent = null;
     try {
       // The question's type (Developer story 8) picks its prompt, and whether to search the dataset at all.
-      const { prompt, retrievalStatus, passages, sources } = await prepareAnswer(message, { retrievalQuery, retrieve });
+      const prepared = await prepareAnswer(message, { retrievalQuery, retrieve });
+      const { prompt, retrievalStatus } = prepared;
       intent = prompt.intent;
-      // Greetings and general questions still reach Gemini when retrieval has no match.
-      const answer = await reply(message, { passages, history, prompt });
+      // Grounded types answer only from the dataset, with checked citations, or give a fixed "not found" reply.
+      const answer = await answerQuestion(message, prepared, { history, reply });
       httpStatus = 200;
       res.locals.retrievalUnavailable = retrievalStatus === 'unavailable';
-      res.json({ reply: answer, sources,
-        answerType: sources.length ? 'with_sources' : 'general',
-        retrievalStatus, intent, intentLabel: prompt.label });
+      res.json({ ...answer, retrievalStatus, intent, intentLabel: prompt.label });
     } catch (error) {
       if (!(error instanceof ChatError)) throw error;
       httpStatus = error.status;

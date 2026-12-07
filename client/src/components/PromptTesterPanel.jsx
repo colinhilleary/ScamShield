@@ -54,7 +54,8 @@ export default function PromptTesterPanel() {
             Type: <strong>{preview.label}</strong> <span className="help-text">({preview.reason})</span>
             <br />
             Temperature {preview.generationConfig.temperature} · up to {preview.generationConfig.maxOutputTokens} tokens ·{' '}
-            {preview.useRetrieval ? 'searches the knowledge base' : 'skips the knowledge base'}
+            {preview.useRetrieval ? 'searches the knowledge base' : 'skips the knowledge base'} ·{' '}
+            {preview.grounded ? 'answers only from the knowledge base' : 'not grounded'}
           </p>
           <details>
             <summary>Full system instruction</summary>
@@ -75,6 +76,7 @@ export default function PromptTesterPanel() {
                 <th scope="col" className="num">Temperature</th>
                 <th scope="col" className="num">Max tokens</th>
                 <th scope="col">Knowledge base</th>
+                <th scope="col">Grounded</th>
               </tr>
             </thead>
             <tbody>
@@ -93,6 +95,7 @@ export default function PromptTesterPanel() {
                   <td className="num">{intent.temperature}</td>
                   <td className="num">{intent.maxOutputTokens}</td>
                   <td>{intent.useRetrieval ? 'Searched' : 'Skipped'}</td>
+                  <td>{intent.grounded ? 'Yes' : 'No'}</td>
                 </tr>
               ))}
             </tbody>

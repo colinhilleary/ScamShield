@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { buildPrompt, classifyQuestion, INTENTS, SYSTEM_INSTRUCTION } from '../src/prompts/intents.js';
+import { buildPrompt, classifyQuestion, GROUNDING_RULES, INTENTS, SYSTEM_INSTRUCTION } from '../src/prompts/intents.js';
 import { ROLES } from '../src/roles.js';
 import { startTestServer } from './helpers.js';
 
@@ -22,8 +22,9 @@ const EXAMPLES = [
   ['Write a script I can practice saying no to a pushy caller', 'creative'],
   ['Make up a short story about someone spotting a romance scam', 'creative'],
   ['Let us role-play a fake IRS call so I can practice', 'creative'],
-  ['Hello!', 'general'],
-  ['Thanks for your help', 'general'],
+  ['Hello!', 'conversation'],
+  ['Thanks for your help', 'conversation'],
+  ['Hello, is this text from my bank real?', 'scam_check'],
   // The example questions on the chat page (SUGGESTIONS in client/src/pages/ChatPage.jsx).
   ['How can I tell if a phone call is a scam?', 'scam_check'],
   ['I gave someone my bank details. What now?', 'recovery'],
@@ -71,8 +72,16 @@ describe('buildPrompt', () => {
     assert.equal(prompt.generationConfig.temperature, INTENTS.scam_check.temperature);
   });
 
-  it('uses only the shared instruction for general questions', () => {
-    assert.equal(buildPrompt('general').systemInstruction, SYSTEM_INSTRUCTION);
+  it('uses only the shared instruction and the grounding rules for general questions', () => {
+    assert.equal(buildPrompt('general').systemInstruction, `${SYSTEM_INSTRUCTION}\n\n${GROUNDING_RULES}`);
+  });
+
+  it('grounds every question type except creative requests and small talk', () => {
+    const ungrounded = Object.keys(INTENTS).filter((intent) => !buildPrompt(intent).grounded);
+    assert.deepEqual(ungrounded.sort(), ['conversation', 'creative']);
+    for (const intent of Object.keys(INTENTS)) {
+      assert.equal(buildPrompt(intent).systemInstruction.includes(GROUNDING_RULES), buildPrompt(intent).grounded, intent);
+    }
   });
 
   it('falls back to general for an unknown type', () => {
@@ -87,11 +96,11 @@ describe('chat uses the prompt for the question type', () => {
   before(async () => (t = await startTestServer({
     chatReply: async (_message, options) => {
       seen = options;
-      return 'ok';
+      return 'ok [1]';
     },
     chatRetrieve: async () => {
       searched = true;
-      return { passages: [], status: 'not_configured' };
+      return { passages: [{ source_key: 'file:a.txt', title: 'A', source_url: '', content: 'A passage.' }], status: 'connected' };
     },
   })));
   after(() => t.close());

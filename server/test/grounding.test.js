@@ -6,7 +6,7 @@ import { NOT_FOUND_REPLY, UNAVAILABLE_REPLY, checkCitations, fallbackReply, isSm
 
 describe('isSmallTalk', () => {
   it('recognizes greetings and thanks', () => {
-    for (const message of ['Hi', 'hello!', 'Hey there', 'Good morning, ScamShield', 'Thank you so much!', 'ok thanks', 'Bye']) {
+    for (const message of ['Hi', 'hello!', 'Hey there', 'Good morning, ScamShield', 'Thank you so much!', 'ok thanks', 'Thanks for your help', 'Bye']) {
       assert.equal(isSmallTalk(message), true, message);
     }
   });
