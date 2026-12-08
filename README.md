@@ -292,7 +292,7 @@ server/
   src/
     app.js            Express app (middleware, routes, serves client/dist)
     index.js          Starts the server, logs which features are configured
-    db.js             SQLite schema + quiz seed
+    db.js             SQLite schema + quiz question sync (from seed/quizQuestions.js)
     auth.js           Password hashing, sessions, requireRole, rate limit
     users.js          User creation and validation
     routes/           auth, chat, scanner, quiz, staff, documents
@@ -304,7 +304,8 @@ server/
     services/dataset.js      the document catalog and the stored original files
     services/scanner.js      createScanner()  scam check: rules + links + Gemini (End User story 13)
     services/scan/           rules.js, links.js, judge.js (the Gemini prompt and JSON shape)
-    seed/quizQuestions.js
+    services/quiz.js         chooseNextQuestion(), buildReport()  the adaptive quiz (End User story 14)
+    seed/quizQuestions.js    the quiz's question pool and topics (with the advice shown for each topic)
     ingestion/        Reading documents into the dataset (Developer story 6):
       Ingestor.js         the interface every ingestion method implements
       FileIngestor.js     method 1: file upload (.pdf, .txt, .md)
@@ -333,7 +334,7 @@ shared/               Code used by both client and server: limits (datasetLimits
 |---|---|---|
 | Chat | Main chatbot page: Gemini answers, using dataset passages when it finds good matches | 1-4 |
 | Check a Message | Paste a message or upload a screenshot, get a scam-likelihood result with highlighted warning signs and next steps | 13 |
-| Quiz | Scam aptitude quiz. Questions are in `server/src/seed/quizQuestions.js` | 14 |
+| Quiz | Adaptive scam quiz: 10 questions, one at a time, from a pool sorted into topics. It covers every topic, then asks more about the ones you get wrong, and ends with what you're good at and what to work on. Questions and topics are in `server/src/seed/quizQuestions.js` | 14 |
 | `/dev` | Developer-only: the dataset (add files and links, manage documents), the cleaning preview, prompts by question type, and the accuracy check | 5-9 |
 | `/dashboard` | Administrator-only: monitor system performance, reload or clear the knowledge base, and view chat usage logs | 10-12 |
 
@@ -357,7 +358,8 @@ sign-up validation returns `{ "errors": { "field": ["message"] } }`.
 | `POST /api/chat/send` `{message, history?}` | anyone | Chatbot reply, plus `sources`, `answerType` and `retrievalStatus`. `history` is the earlier conversation, oldest first: `[{role: "user" \| "assistant", text}]` (the server keeps the last 10, each trimmed to 4,000 characters) |
 | `GET /api/sources/:id/file` | anyone | Download the original file of a cited document (only while it is switched on) |
 | `POST /api/scan` `{text}` | anyone | `{text, level, label, summary, method, reasons: [{text, quote, sources}], highlights: [{start, end, reason}], sources}`. `level` is `low`, `medium` or `high`; `method` is `ai` or `rules`; `highlights` are character offsets into the returned `text` (the trimmed message), pointing at `reasons[reason]` |
-| `GET /api/quiz/questions`, `POST /api/quiz/submit` `{answers}` | anyone | Quiz (answers aren't sent until you submit) |
+| `GET /api/quiz/questions` | anyone | The quiz's length and topics (no questions) |
+| `POST /api/quiz/next` `{answers: [{id, answer}]}` | anyone | Adaptive quiz: send every answer so far (`answer` is `scam` or `legit`; `[]` starts). Returns `last` (feedback on the latest answer), then `next` (the next question, without its answer) or, once `done`, `report` (score, summary, `topics`, `strengths`, `toWorkOn` with tips) and `review` |
 | `GET /api/dev/prompts`, `POST /api/dev/prompts/preview` `{message}` | Developer | Every question type, and the prompt a question would get (story 8) |
 | `POST /api/dev/accuracy` | Developer | Run the accuracy check (story 9); streams one JSON result per line |
 | `GET /api/documents` | Developer, Administrator | Every document with its status |

@@ -27,7 +27,9 @@ const SCHEMA = `
     scenario    TEXT NOT NULL,
     is_scam     INTEGER NOT NULL,
     explanation TEXT NOT NULL,
-    position    INTEGER NOT NULL DEFAULT 0
+    position    INTEGER NOT NULL DEFAULT 0,
+    topic       TEXT,
+    difficulty  INTEGER
   );
 
 
@@ -57,15 +59,46 @@ function upgradeChatLogs(db) {
   }
 }
 
-function seedQuizQuestions(db) {
-  const { count } = db.prepare('SELECT COUNT(*) AS count FROM quiz_questions').get();
-  if (count > 0) return;
+// The adaptive quiz added topic and difficulty to quiz_questions; older databases get the columns here.
+const QUIZ_COLUMNS = { topic: 'TEXT', difficulty: 'INTEGER' };
+
+/**
+ * Make quiz_questions match the question pool in seed/quizQuestions.js. The pool is part of the code, not data
+ * people edit on the site, so when it changes (or an older database still has the old quiz) the table is
+ * replaced with the current pool. When nothing changed, nothing is written.
+ */
+function syncQuizQuestions(db) {
+  const existing = new Set(db.prepare('PRAGMA table_info(quiz_questions)').all().map((column) => column.name));
+  for (const [name, type] of Object.entries(QUIZ_COLUMNS)) {
+    if (!existing.has(name)) db.exec(`ALTER TABLE quiz_questions ADD COLUMN ${name} ${type}`);
+  }
+
+  const rows = db.prepare(
+    'SELECT topic, difficulty, is_scam, scenario, explanation FROM quiz_questions ORDER BY position, id',
+  ).all();
+  const upToDate = rows.length === QUIZ_QUESTIONS.length
+    && rows.every((row, i) => {
+      const [topic, difficulty, isScam, scenario, explanation] = QUIZ_QUESTIONS[i];
+      return row.topic === topic && row.difficulty === difficulty && row.is_scam === (isScam ? 1 : 0)
+        && row.scenario === scenario && row.explanation === explanation;
+    });
+  if (upToDate) return;
+
   const insert = db.prepare(
-    'INSERT INTO quiz_questions (scenario, is_scam, explanation, position) VALUES (?, ?, ?, ?)',
+    `INSERT INTO quiz_questions (topic, difficulty, is_scam, scenario, explanation, position)
+     VALUES (?, ?, ?, ?, ?, ?)`,
   );
-  QUIZ_QUESTIONS.forEach(([scenario, isScam, explanation], i) => {
-    insert.run(scenario, isScam ? 1 : 0, explanation, i + 1);
-  });
+  db.exec('BEGIN');
+  try {
+    db.exec('DELETE FROM quiz_questions');
+    QUIZ_QUESTIONS.forEach(([topic, difficulty, isScam, scenario, explanation], i) => {
+      insert.run(topic, difficulty, isScam ? 1 : 0, scenario, explanation, i + 1);
+    });
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 }
 
 const DEFAULT_DB_PATH = fileURLToPath(new URL('../data/scamshield.sqlite', import.meta.url));
@@ -82,6 +115,6 @@ export function openDb(file = ':memory:') {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
   upgradeChatLogs(db);
-  seedQuizQuestions(db);
+  syncQuizQuestions(db);
   return db;
 }

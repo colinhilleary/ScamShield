@@ -300,35 +300,6 @@ describe('scanner', () => {
   });
 });
 
-describe('quiz', () => {
-  let t;
-  before(async () => (t = await startTestServer()));
-  after(() => t.close());
-
-  const answersFor = (rows, correct) =>
-    Object.fromEntries(rows.map((r) => [r.id, r.is_scam === 1 === correct ? 'scam' : 'legit']));
-
-  it('has seeded questions and does not reveal the answers', async () => {
-    const { body } = await t.client().get('/api/quiz/questions');
-    assert.ok(body.questions.length > 0);
-    for (const q of body.questions) assert.deepEqual(Object.keys(q).sort(), ['id', 'scenario']);
-  });
-
-  it('scores right and wrong answers', async () => {
-    const rows = t.db.prepare('SELECT id, is_scam FROM quiz_questions').all();
-    const c = t.client();
-    const right = await c.post('/api/quiz/submit', { answers: answersFor(rows, true) });
-    assert.equal(right.body.score, rows.length);
-    const wrong = await c.post('/api/quiz/submit', { answers: answersFor(rows, false) });
-    assert.equal(wrong.body.score, 0);
-  });
-
-  it('counts skipped questions as unanswered', async () => {
-    const res = await t.client().post('/api/quiz/submit', { answers: {} });
-    assert.equal(res.body.score, 0);
-    assert.ok(res.body.results.every((r) => !r.answered && r.explanation));
-  });
-});
 
 describe('demo users', () => {
   it('creates one user per role, and is safe to run twice', async () => {

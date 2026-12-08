@@ -409,3 +409,18 @@ mark.flag { padding: 1px 2px; border-radius: 2px; background: var(--tone-tint); 
 
 .prompt-preview { margin-top: var(--s4); }
 .prompt-preview details { margin-top: var(--s2); }
+
+/* ---------- Adaptive quiz: progress, topic breakdown ---------- */
+.topic-meter { height: 10px; border-radius: 999px; background: var(--surface-sunk); overflow: hidden; }
+.topic-meter span { display: block; height: 100%; background: var(--tone, var(--primary)); border-radius: inherit; transition: width 0.3s ease; }
+.quiz-progress { max-width: var(--measure); margin-top: var(--s2); }
+.topic-results { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); }
+.topic-result { display: grid; gap: var(--s1); }
+.topic-result-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s2); }
+.topic-level { color: var(--tone); font-weight: 700; font-size: var(--text-sm); }
+.result h3 { margin: 0 0 var(--s2); color: var(--tone); }
+.scenario-quote { font-style: italic; }
+.quiz-review { margin: var(--s5) 0; }
+.quiz-review summary { cursor: pointer; font-weight: 700; margin-bottom: var(--s4); }
+.question legend:focus, .feedback strong:focus, h1:focus { outline: none; }
+@media (prefers-reduced-motion: reduce) { .topic-meter span { transition: none; } }
